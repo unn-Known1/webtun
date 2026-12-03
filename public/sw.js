@@ -1,4 +1,4 @@
-const CACHE = 'webtun-v59';
+const CACHE = 'webtun-v62';
 const PRECACHE = [
   '/',
   '/index.html',
@@ -14,6 +14,7 @@ const PRECACHE = [
   '/vendor/marked.min.js',
   '/vendor/purify.min.js',
   '/js/editor-buffers.js',
+  '/js/editor-adapter.js',
   '/js/core.js',
   '/js/actions.js',
   '/js/ui.js',
@@ -31,6 +32,9 @@ const PRECACHE = [
   '/js/security.js',
   '/js/ssh.js',
   '/js/git.js',
+  '/js/palette.js',
+  '/js/services.js',
+  '/js/hosts.js',
   '/js/misc.js',
   '/js/theme-init.js',
   '/docs.html',
@@ -108,9 +112,27 @@ self.addEventListener('fetch', e => {
     return;
   }
 
-  // Cache-First for static assets. There is no TTL eviction: entries live
-  // until the versioned cache name changes on release update.
-  // CDN resources are fetched from network (not precached) to avoid opaque response failures
+  // Network-First for app JS/CSS so a fresh index.html never loads mismatched
+  // cached scripts across upgrades, while still falling back cleanly offline.
+  if (url.pathname.startsWith('/js/') || url.pathname.startsWith('/css/')) {
+    e.respondWith(
+      fetch(e.request).then(res => {
+        if (res && res.status === 200 && res.type !== 'opaque') {
+          const clone = res.clone();
+          caches.open(CACHE).then(c => { try { c.put(e.request, clone); } catch {} });
+        }
+        return res;
+      }).catch(() =>
+        caches.match(e.request).then(cached =>
+          cached || caches.match(e.request, { ignoreSearch: true })
+        ).then(cached => cached || offlineFallback(e.request))
+      )
+    );
+    return;
+  }
+
+  // Cache-First for immutable vendored/static assets (xterm, icons, fonts).
+  // CDN resources are fetched from network (not precached) to avoid opaque response failures.
   e.respondWith(
     caches.match(e.request).then(cached => {
       if (cached) return cached;

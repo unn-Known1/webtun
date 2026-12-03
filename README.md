@@ -60,6 +60,12 @@ webtun upgrade --force        # Force reinstall latest version
 ### Other install methods
 
 ```bash
+# Docker (multi-arch linux/amd64 + linux/arm64)
+docker compose -f docker-compose.example.yml up -d
+
+# Homebrew (macOS / Linux)
+brew install --formula Formula/webtun.rb
+
 # One-command install
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/unn-Known1/webtun/main/install.sh)"
 
@@ -110,10 +116,26 @@ It's also built into the app: open `/docs` on any running instance, or Settings 
 - **Selection mode** — toggle between interaction and text selection
 
 ### Cloudflare Tunnel
-- Create tunnels from the UI — zero CLI commands
-- Built-in health check before tunnel creation
-- Live status indicators, tunnels survive restarts
-- Stop/kill tunnels from settings panel
+- **Quick & Named Tunnels** — spin up instant `trycloudflare.com` quick tunnels or persistent **Named Cloudflare Tunnels** on your own custom domain from Settings → Tunnel (tokens passed via `TUNNEL_TOKEN` env, never CLI args, and redacted from API responses)
+- Built-in health check before tunnel creation; live status indicators and restart persistence
+- Headless startup via `CLOUDFLARE_TUNNEL_TOKEN` or `--tunnel-token-file <path>`
+
+### Services & Containers
+- Auto-detects **Docker**, **Podman**, and **systemd** (`user` and `system` scopes)
+- Filterable container/unit lists with Start, Stop, Restart, real-time SSE log streaming, and 1-click **Container Exec** terminal attachment via single-use auth-bound tickets
+
+### Unified Command Palette & Multi-Server Hub
+- **`Ctrl+K` / `Cmd+K` / `Ctrl+P` Command Palette** — instant zero-char recents, fuzzy matching, and prefix filters (`>` commands/themes, `@` tabs/sessions, `:` snippets, `#` services/ports/servers, `/` files)
+- **Tile View layout presets** — switch between Grid, Columns, Rows, and Main + Side with inactive-tile dimming and responsive touch headers
+- **Multi-Server Hub** — save and group multiple WebTun instances, run SSRF-safe health/version probes, and switch hosts from the header, Launchpad, or dedicated Electron windows
+
+### Passkeys & Multi-User RBAC
+- **WebAuthn / Passkeys** — zero-dependency Touch ID, Face ID, Windows Hello, and security-key sign-in (ES256, RS256, EdDSA)
+- **Role-Based Access Control** — optional per-user accounts (`admin`, `operator`, `viewer`) with salted `scrypt` hashes, workspace confinement for viewers, and role/actor-filtered formula-safe CSV audit export
+
+### Live File Push & Performance
+- **Server-side `fs.watch` SSE push** — instant directory & open-file change updates surviving atomic editor renames, automatically pausing 10 s polling and falling back gracefully under watcher caps
+- **Virtualized large folders & progressive Office viewers** — windowed rendering for 200+ file directories, lazy `IntersectionObserver` DOCX images, and chunked XLSX/CSV tables
 
 ### SSH Access
 - On-demand key-only credentials for Termius, VS Code Remote-SSH, plain `ssh`/`rsync`/`sftp` — nothing created until you ask (header SSH button → Generate, after enabling SSH once in Settings → Features)
@@ -129,13 +151,13 @@ It's also built into the app: open `/docs` on any running instance, or Settings 
 
 ### Desktop (Electron)
 - Cross-platform app for Linux, Windows, macOS
-- Native window with system tray and file dialogs
-- Self-updating: checks GitHub releases after launch and daily, installs on quit (Windows Setup + portable, Linux deb + AppImage, macOS arm64)
+- Native window with system tray, file dialogs, and multi-host window switching
+- Self-updating: checks GitHub releases after launch and daily, installs on quit (merged multi-arch `latest*.yml` manifests)
 - Portable `.exe` and AppImage builds cannot self-update (no installer to apply the update) — update failures are logged, and a manual update check is exposed to the UI; grab the next release from GitHub for those builds
-- Platform support: Windows x64, Linux x64, macOS arm64 (Intel Macs and Windows-on-ARM are currently unserved / emulation-only)
+- Platform support: **Windows** (`x64` + `arm64`), **Linux** (`x64` + `arm64`), **macOS** (`arm64` + `x64`, hardened runtime + entitlements)
 - Build: `npm run dist:linux` / `npm run dist:win` / `npm run dist:mac`
 - [Download latest release](https://github.com/unn-known1/webtun/releases/latest)
-- **Windows "Unknown publisher" warning**: the exe is unsigned by default. To ship signed builds, get an Authenticode code-signing certificate (OV), export it as `.pfx`, and add two repo secrets (Settings → Secrets → Actions): `WIN_CSC_LINK` = base64 of the `.pfx`, `WIN_CSC_KEY_PASSWORD` = its password. The Windows CI build picks these up automatically (`CSC_LINK`/`CSC_KEY_PASSWORD`); without them it builds unsigned. Note: even signed, SmartScreen reputation takes time/downloads to build.
+- **Code signing (Windows & macOS)**: builds succeed unsigned by default. To ship signed builds, configure `WIN_CSC_LINK` + `WIN_CSC_KEY_PASSWORD` for Windows Authenticode, and `MAC_CSC_LINK` + `MAC_CSC_KEY_PASSWORD` + `APPLE_ID` + `APPLE_APP_SPECIFIC_PASSWORD` + `APPLE_TEAM_ID` for macOS Developer ID signing & notarization in repository Actions secrets.
 
 ### PWA
 - Install to iOS/Android home screen
@@ -153,7 +175,8 @@ It's also built into the app: open `/docs` on any running instance, or Settings 
 | `--port, -p` | Server port | `3000` |
 | `--host, -h` | Bind address | `0.0.0.0` |
 | `--pin` | Authentication PIN | none |
-| `--tunnel, -t` | Start Cloudflare Tunnel | off |
+| `--tunnel, -t` | Start Cloudflare quick tunnel | off |
+| `--tunnel-token-file <path>` | Start Named Cloudflare Tunnel using token read from file | none |
 | `--help` | Show help | — |
 | `--version` | Show version | — |
 
@@ -172,6 +195,7 @@ It's also built into the app: open `/docs` on any running instance, or Settings 
 | `ALLOWED_ORIGINS` | Extra WebSocket origins (comma-separated) when served from another hostname | same-origin only |
 | `PREVIEW_PORTS` | Allow-list of ports the app preview may proxy (comma-separated) | any port except WebTun's own |
 | `SSH_PORT` | Expected SSH port shown in Settings → SSH Access | `2222` |
+| `CLOUDFLARE_TUNNEL_TOKEN` | Auto-start a persistent Named Cloudflare Tunnel on boot (requires `PIN`) | none |
 | `WEBTUN_LICENSE_PUBLIC_KEY` | PEM public key that activates license caps (Free 2 tunnels / 3 devices) and Pro/Team keys | unset (caps dormant) |
 | `LICENSE_PRIVATE_KEY` | PEM private key for minting keys via webhook or `scripts/mint-license.js` (signer only, never on the server) | none |
 | `STRIPE_SECRET_KEY` | Enables `POST /api/billing/checkout` (Checkout Sessions via Stripe API) | none |
@@ -241,6 +265,14 @@ See [the architecture guide](docs/SYSTEM_ARCHITECTURE_AND_DESIGN_PRINCIPLES.md) 
 ---
 
 ## Changelog
+
+### v2.4.4
+- **Persistent Named Tunnels & Tailscale awareness** — added Cloudflare Named Tunnel support (`--tunnel-token`, `CF_TUNNEL_TOKEN`, `POST /api/tunnel` with `mode: "named"` and custom HTTPS hostname, automatic restart with backoff, token redaction) alongside a Tailscale detection provider (`GET /api/tunnel/providers`).
+- **Docker / Podman & systemd Services Panel** — inspect containers and user/system systemd units, start/stop/restart services, stream live logs over capped SSE, and launch one-click interactive `Exec` shells backed by single-use 30 s exec tickets.
+- **Unified Command Palette & Multi-Server Hub** — `Ctrl+K` / `Cmd+K` fuzzy palette covering actions, open tabs, snippets, history, containers, and files (`>`, `#`, `@` prefixes), plus a Multi-Server Hub (`GET/POST/DELETE /api/hosts`, SSRF-hardened `/api/hosts/ping`, Launchpad card, and Electron server switcher).
+- **Passkeys (WebAuthn), Per-User RBAC & Audit Export** — zero-dependency FIDO2/WebAuthn passkey login (ES256, RS256, EdDSA), multi-user accounts with `admin` / `operator` / `viewer` roles (workspace-confined viewers and last-admin protection), and filterable CSV/JSON audit log export with formula-injection neutralization.
+- **Live File Push, Virtualized Explorer & Tiles Polish** — ref-counted `fs.watch` SSE file change push (`/api/files/events`) pausing 10 s polling with automatic fallback, virtualized 10,000+ entry file explorer, editor adapter abstraction with lazy DOCX image hydration and chunked 200-row XLSX/CSV rendering, and multi-pane tile layout presets with drag-and-drop reordering.
+- **Docker, Homebrew & Multi-Arch Signed Desktop Builds** — added `Dockerfile`, `docker-compose.example.yml`, Homebrew formula (`Formula/webtun.rb`), GHCR multi-arch container publishing, and `x64` + `arm64` Electron builds with optional macOS signing/notarization and merged auto-updater manifests.
 
 ### v2.4.3
 - **Dependency & security updates** — updated runtime and build dependencies (`express` 5.3.0, `multer` 2.5.0, `ws` 8.23.0, `electron-updater` 6.8.11, `electron` 45.3.3, `electron-builder` 26.18.0, `@playwright/test` 1.65.1) and transitive overrides (`qs` 6.17.1, `body-parser` 2.4.0, `@electron/asar` 4.3.2), clearing all `npm audit --omit=dev` advisories.

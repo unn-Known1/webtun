@@ -50,12 +50,22 @@ mac:
     - zip
   icon: build/icon.icns
   category: Utility
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  artifactName: ${productName}.${version}.${arch}.${ext}
+dmg:
+  artifactName: ${productName}.${version}.${arch}.${ext}
+zip:
+  artifactName: ${productName}.${version}.${arch}.${ext}
 linux:
   target:
     - AppImage
     - deb
   icon: public/icon-512.png
   category: Utility
+  artifactName: ${productName}.${version}.${arch}.${ext}
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
@@ -63,10 +73,10 @@ nsis:
   # (logs) on uninstall. Both Setup and portable variants keep shipping.
   perMachine: false
   deleteAppDataOnUninstall: false
-  # Explicit dotted artifact names: the release publisher rewrites spaces to
-  # dots on upload (WebTun Setup 2.2.2.exe → WebTun.Setup.2.2.2.exe), which
-  # broke SHA256SUMS.txt verification. Pinning dots here makes CI filenames
-  # identical to release filenames, so checksums verify verbatim.
-  artifactName: ${productName}.Setup.${version}.${ext}
+  # Explicit dotted arch-qualified artifact names: the release publisher
+  # rewrites spaces to dots on upload, and multi-arch releases need ${arch}
+  # so x64 and arm64 assets never collide. Pinning dots here makes CI
+  # filenames identical to release filenames, so SHA256SUMS.txt verifies verbatim.
+  artifactName: ${productName}.Setup.${version}.${arch}.${ext}
 portable:
-  artifactName: ${productName}.${version}.${ext}
+  artifactName: ${productName}.${version}.${arch}.${ext}

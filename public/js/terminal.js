@@ -113,7 +113,9 @@ function connectWebSocket(tab, isReconnect = false) {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   const cols = tab.term.cols, rows = tab.term.rows;
   const sessionParam = tab.sessionId ? `&session=${encodeURIComponent(tab.sessionId)}` : '';
-  const wsUrl = `${proto}://${location.host}/ws?token=${encodeURIComponent(authToken)}&cols=${cols}&rows=${rows}&cwd=${encodeURIComponent(tab.cwd || currentPath)}${sessionParam}`;
+  const execParam = (!isReconnect && tab.execTicket) ? `&execTicket=${encodeURIComponent(tab.execTicket)}` : '';
+  if (execParam) tab.execTicket = '';
+  const wsUrl = `${proto}://${location.host}/ws?token=${encodeURIComponent(authToken)}&cols=${cols}&rows=${rows}&cwd=${encodeURIComponent(tab.cwd || currentPath)}${sessionParam}${execParam}`;
   const ws = new WebSocket(wsUrl);
   tab.ws = ws;
   ws.binaryType = 'arraybuffer';
@@ -1663,7 +1665,7 @@ function setupKeyboardShortcuts() {
         closedOverlay = true;
         const id = el.id;
         if (id === 'sys-overlay') closeSystemStats();
-        else if (id === 'finder-overlay') { clearTimeout(finderTimer); closeOverlay(id); }
+        else if (id === 'finder-overlay') { if (typeof cancelPaletteSearch === 'function') cancelPaletteSearch(); closeOverlay(id); }
         else if (id === 'newfolder-overlay' || id === 'newfile-overlay' || id === 'rename-overlay') closeOverlay(id);
         else if (id === 'image-viewer') closeImageViewer();
         else if (id === 'conflict-overlay') closeOverlay(id);

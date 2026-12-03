@@ -308,11 +308,15 @@ async function init() {
   if (r && r.required !== undefined) {
     _initAttempts = 0;
     hideOfflineScreen();
+    window._multiUserAuth = !!r.multiUser;
+    const userRow = document.getElementById('pin-username-row');
+    if (userRow) userRow.hidden = !r.multiUser;
     if (r.required) {
       // Trusted device? A stored session token skips the PIN screen.
       if (await tryResumeSession()) return;
-      const pinIn = document.getElementById('pin-input');
-      pinIn.focus();
+      try { if (typeof checkWebAuthnStatus === 'function') checkWebAuthnStatus(); } catch {}
+      const focusTarget = (r.multiUser && document.getElementById('pin-username')) || document.getElementById('pin-input');
+      if (focusTarget) focusTarget.focus();
     } else {
       authToken = 'open';
       unlockApp();
@@ -520,11 +524,15 @@ async function submitPin() {
   const rememberCheckbox = document.getElementById('pin-remember');
   const remember = rememberCheckbox ? !!rememberCheckbox.checked : true;
   const deviceId = getOrCreateDeviceId();
+  const usernameEl = document.getElementById('pin-username');
+  const username = (usernameEl && !document.getElementById('pin-username-row')?.hidden) ? usernameEl.value.trim() : '';
+  const payload = { pin, device: clientDeviceLabel(), deviceId, remember };
+  if (username) payload.username = username;
   try {
     const r = await fetch('/api/auth', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pin, device: clientDeviceLabel(), deviceId, remember })
+      body: JSON.stringify(payload)
     }).then(r => r.json());
     if (r.success) {
       _pinFails = 0; _pinLockedUntil = 0;
@@ -584,6 +592,17 @@ async function unlockApp() {
     }
   } catch {}
 
+  // Fetch session role / user metadata (F-06 RBAC UI affordances)
+  try {
+    const me = await api('/api/auth/me');
+    if (me && me.ok) {
+      window._sessionRole = me.role || 'admin';
+      window._sessionUsername = me.username || '';
+      window._multiUserAuth = !!me.multiUser;
+      document.body.classList.remove('role-admin', 'role-operator', 'role-viewer');
+      document.body.classList.add('role-' + window._sessionRole);
+    }
+  } catch {}
   const info = await api('/api/home');
   if (!window._appUnlocked || info.error) return;
   // Protected state must load after resume/login and before restoring tabs.
@@ -629,6 +648,7 @@ async function unlockApp() {
   // Restore a server-mirrored clipboard (copy/cut survives refresh + tabs).
   try { if (typeof hydrateClipboard === 'function') hydrateClipboard(); } catch {}
   renderBookmarks();  restoreTunnels();
+  try { if (typeof refreshHosts === 'function') refreshHosts(true); } catch {}
   setupMobileKeys();
   // Keyboard/viewport handling is armed here rather than from a WebSocket
   // onopen: it must work before the first socket opens and must survive a
@@ -651,6 +671,7 @@ async function unlockApp() {
     setupKeyboardShortcuts();
     startFileWatcher();
     startOpenFileWatcher();
+    try { if (typeof startLiveFileEvents === 'function') startLiveFileEvents(); } catch {}
     const onResizeMobileKeys = () => { clearTimeout(window._resizeMkTimer); window._resizeMkTimer = setTimeout(setupMobileKeys, 150); };
     window.addEventListener('resize', onResizeMobileKeys);
     window._cleanups.push(() => window.removeEventListener('resize', onResizeMobileKeys));

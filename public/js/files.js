@@ -207,100 +207,111 @@ async function _loadFilesInner(dir) {
 
   let filesHeaderDone = false;
   const files = sortFiles(data.files || []);
-  files.forEach(f => {
-    const key = f.path;
-    const icon = f.isDir ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>' : getFileIcon(f.ext);
-    const sizeStr = f.isDir ? null : formatSize(f.size);
-    const dateStr = f.modified ? timeAgo(f.modified) : '';
-    const kind = fileKind(f.ext, f.isDir);
-    const thumb = thumbUrlFor(f);
-    let meta = sizeStr ? sizeStr : '';
-    if (dateStr) meta += (meta ? ' · ' + dateStr : dateStr);
-    if (!meta && f.isDir) meta = 'Folder';
-    if (f.isSymlink) meta += (meta ? ' · link' : 'link');
-    if (f.isDir) {
-      if (!dirsHeaderDone) { addGroupDivider('Folders', dirCount); dirsHeaderDone = true; }
-    } else if (!filesHeaderDone) {
-      addGroupDivider('Files', fileCount); filesHeaderDone = true;
-    }
+  const VIRTUAL_THRESHOLD = 200;
 
-    const existing = oldMap.get(key);
-    if (existing) {
-      // A reused node is a regular entry, never the ".." parent row
-      existing.classList.remove('is-parent');
-      delete existing.dataset.isParent;
-      // Update name/meta/icon if changed (without recreating DOM)
-      const nameEl = existing.querySelector('.file-name');
-      if (nameEl && nameEl.dataset.raw !== f.name) {
-        paintFileName(nameEl, f.name, f.isDir);
-        nameEl.title = key;
+  if (files.length >= VIRTUAL_THRESHOLD) {
+    // F-08 Phase 1: Windowed virtualization for large directories (200+ items)
+    for (const [, orphan] of oldMap) orphan.remove();
+    _mountVirtualizedFileList(list, data, files, prevPath);
+  } else {
+    _teardownVirtualizedFileList();
+    files.forEach(f => {
+      const key = f.path;
+      const icon = f.isDir ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>' : getFileIcon(f.ext);
+      const sizeStr = f.isDir ? null : formatSize(f.size);
+      const dateStr = f.modified ? timeAgo(f.modified) : '';
+      const kind = fileKind(f.ext, f.isDir);
+      const thumb = thumbUrlFor(f);
+      let meta = sizeStr ? sizeStr : '';
+      if (dateStr) meta += (meta ? ' · ' + dateStr : dateStr);
+      if (!meta && f.isDir) meta = 'Folder';
+      if (f.isSymlink) meta += (meta ? ' · link' : 'link');
+      if (f.isDir) {
+        if (!dirsHeaderDone) { addGroupDivider('Folders', dirCount); dirsHeaderDone = true; }
+      } else if (!filesHeaderDone) {
+        addGroupDivider('Files', fileCount); filesHeaderDone = true;
       }
-      const iconEl = existing.querySelector('.file-icon');
-      if (iconEl) {
-        if (iconEl.innerHTML !== icon) iconEl.innerHTML = icon;
-        const tileCls = 'file-icon k-' + kind;
-        if (iconEl.className !== tileCls) iconEl.className = tileCls;
-      }
-      const metaEl = existing.querySelector('.file-meta');
-      if (metaEl) {
-        if (metaEl.textContent !== meta) metaEl.textContent = meta;
-      } else if (meta) {
-        const mspan = document.createElement('span');
-        mspan.className = 'file-meta';
-        mspan.textContent = meta;
-        const textWrap = existing.querySelector('.file-text');
-        if (textWrap) textWrap.appendChild(mspan);
-      }
-      // Thumbnail freshness: track expected URL, swap only on change
-      const tileEl = existing.querySelector('.file-icon');
-      if (thumb) {
-        if (existing.dataset.thumb !== thumb) {
-          existing.dataset.thumb = thumb;
-          let im = existing.querySelector('img.file-thumb');
-          if (!im) {
-            im = document.createElement('img');
-            im.className = 'file-thumb';
-            im.alt = '';
-            im.decoding = 'async';
-            im.loading = 'lazy';
-            im.onload = () => im.classList.add('ld');
-            im.onerror = () => im.remove();
-            if (tileEl) tileEl.appendChild(im);
-          }
-          im.classList.remove('ld');
-          dropThumbUrl(im);
-          im.dataset.src = thumb;
-          im.removeAttribute('src');
-          if (_thumbObserver) _thumbObserver.observe(im);
-          else observeThumbs();
+
+      const existing = oldMap.get(key);
+      if (existing) {
+        existing.classList.remove('is-parent');
+        delete existing.dataset.isParent;
+        const refs = existing._refs || {};
+        const nameEl = refs.nameEl || existing.querySelector('.file-name');
+        if (nameEl && nameEl.dataset.raw !== f.name) {
+          paintFileName(nameEl, f.name, f.isDir);
+          nameEl.title = key;
         }
-      } else {
-        delete existing.dataset.thumb;
-        const stale = existing.querySelector('img.file-thumb');
-        if (stale) { dropThumbUrl(stale); stale.remove(); }
+        const iconEl = refs.iconEl || existing.querySelector('.file-icon');
+        if (iconEl) {
+          if (iconEl.dataset.iconHtml !== icon) {
+            const existingThumb = iconEl.querySelector('img.file-thumb');
+            iconEl.innerHTML = icon;
+            if (existingThumb) iconEl.appendChild(existingThumb);
+            iconEl.dataset.iconHtml = icon;
+          }
+          const tileCls = 'file-icon k-' + kind;
+          if (iconEl.className !== tileCls) iconEl.className = tileCls;
+        }
+        const metaEl = refs.metaEl || existing.querySelector('.file-meta');
+        if (metaEl) {
+          if (metaEl.textContent !== meta) metaEl.textContent = meta;
+        } else if (meta) {
+          const mspan = document.createElement('span');
+          mspan.className = 'file-meta';
+          mspan.textContent = meta;
+          const textWrap = refs.textWrap || existing.querySelector('.file-text');
+          if (textWrap) textWrap.appendChild(mspan);
+          if (existing._refs) existing._refs.metaEl = mspan;
+        }
+        if (thumb) {
+          if (existing.dataset.thumb !== thumb) {
+            existing.dataset.thumb = thumb;
+            let im = iconEl ? iconEl.querySelector('img.file-thumb') : existing.querySelector('img.file-thumb');
+            if (!im) {
+              im = document.createElement('img');
+              im.className = 'file-thumb';
+              im.alt = '';
+              im.decoding = 'async';
+              im.loading = 'lazy';
+              im.onload = () => im.classList.add('ld');
+              im.onerror = () => im.remove();
+              if (iconEl) iconEl.appendChild(im);
+            }
+            im.classList.remove('ld');
+            dropThumbUrl(im);
+            im.dataset.src = thumb;
+            im.removeAttribute('src');
+            if (_thumbObserver) _thumbObserver.observe(im);
+            else observeThumbs();
+          }
+        } else {
+          delete existing.dataset.thumb;
+          const stale = iconEl ? iconEl.querySelector('img.file-thumb') : existing.querySelector('img.file-thumb');
+          if (stale) { dropThumbUrl(stale); stale.remove(); }
+        }
+        existing.dataset.isDir = String(f.isDir);
+        existing.dataset.path = key;
+        const checkEl = refs.checkEl || existing.querySelector('.file-select-check');
+        if (checkEl) checkEl.setAttribute('data-path', key);
+        const ellEl = refs.ellEl || existing.querySelector('.file-ellipsis');
+        if (ellEl) ellEl.setAttribute('aria-label', 'More actions for ' + f.name);
+        if (nameEl) nameEl.title = key;
       }
-      existing.dataset.isDir = String(f.isDir);
-      existing.dataset.path = key;
-      const checkEl = existing.querySelector('.file-select-check');
-      if (checkEl) checkEl.setAttribute('data-path', key);
-      const ellEl = existing.querySelector('.file-ellipsis');
-      if (ellEl) ellEl.setAttribute('aria-label', 'More actions for ' + f.name);
-      const nameEl2 = existing.querySelector('.file-name');
-      if (nameEl2) nameEl2.title = key;
-    }
 
-    addItem(key, () => {
-      const el = makeFileItem(f.name, f.isDir, key, { icon, meta, kind, link: f.isSymlink, download: !f.isDir, thumb });
-      if (thumb) el.dataset.thumb = thumb;
-      return el;
+      addItem(key, () => {
+        const el = makeFileItem(f.name, f.isDir, key, { icon, meta, kind, link: f.isSymlink, download: !f.isDir, thumb });
+        if (thumb) el.dataset.thumb = thumb;
+        return el;
+      });
     });
-  });
 
-  // Remove any orphaned nodes (not in new data)
-  for (const [, orphan] of oldMap) orphan.remove();
+    // Remove any orphaned nodes (not in new data)
+    for (const [, orphan] of oldMap) orphan.remove();
 
-  list.replaceChildren(fragment);
-  observeThumbs();
+    list.replaceChildren(fragment);
+    observeThumbs();
+  }
 
   // Reset scroll position to top when navigating to a different directory
   if (!prevPath || prevPath !== currentPath) {
@@ -325,7 +336,106 @@ async function _loadFilesInner(dir) {
 
   updateBackBtn();
   setFileListLoading(false);
+  try { if (typeof syncFileWatchSubscriptions === 'function') syncFileWatchSubscriptions(); } catch {}
   return true;
+}
+
+// ── Windowed File List Virtualizer (F-08 Phase 1) ──
+let _vflState = null;
+let _vflScrollHandler = null;
+const _VFL_ROW_H = 48;
+const _VFL_OVERSCAN = 10;
+
+function _teardownVirtualizedFileList() {
+  const wrap = document.getElementById('file-list-wrap');
+  if (wrap && _vflScrollHandler) {
+    wrap.removeEventListener('scroll', _vflScrollHandler);
+    _vflScrollHandler = null;
+  }
+  _vflState = null;
+}
+
+function _buildVflRow(entry) {
+  if (entry._isParent) {
+    const folderSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>';
+    const row = makeFileItem('..', true, entry.path, { icon: folderSvg, meta: 'Parent directory', kind: 'dir' });
+    row.classList.add('is-parent');
+    row.dataset.isParent = 'true';
+    return row;
+  }
+  const f = entry;
+  const icon = f.isDir ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>' : getFileIcon(f.ext);
+  const sizeStr = f.isDir ? null : formatSize(f.size);
+  const dateStr = f.modified ? timeAgo(f.modified) : '';
+  const kind = fileKind(f.ext, f.isDir);
+  const thumb = thumbUrlFor(f);
+  let meta = sizeStr ? sizeStr : '';
+  if (dateStr) meta += (meta ? ' · ' + dateStr : dateStr);
+  if (!meta && f.isDir) meta = 'Folder';
+  if (f.isSymlink) meta += (meta ? ' · link' : 'link');
+  const el = makeFileItem(f.name, f.isDir, f.path, { icon, meta, kind, link: f.isSymlink, download: !f.isDir, thumb });
+  if (thumb) el.dataset.thumb = thumb;
+  if (selectedFiles.includes(f.path)) {
+    el.classList.add('selected');
+    el.setAttribute('aria-selected', 'true');
+  }
+  return el;
+}
+
+function _renderVflSlice() {
+  if (!_vflState) return;
+  const { list, wrap, entries, topSpacer, bottomSpacer } = _vflState;
+  const scrollTop = wrap ? wrap.scrollTop : 0;
+  const viewH = (wrap && wrap.clientHeight) || 600;
+  const start = Math.max(0, Math.floor(scrollTop / _VFL_ROW_H) - _VFL_OVERSCAN);
+  const visibleCount = Math.ceil(viewH / _VFL_ROW_H) + _VFL_OVERSCAN * 2;
+  const end = Math.min(entries.length, start + visibleCount);
+  if (_vflState.lastStart === start && _vflState.lastEnd === end) return;
+  _vflState.lastStart = start;
+  _vflState.lastEnd = end;
+  topSpacer.style.height = (start * _VFL_ROW_H) + 'px';
+  bottomSpacer.style.height = ((entries.length - end) * _VFL_ROW_H) + 'px';
+  const frag = document.createDocumentFragment();
+  frag.appendChild(topSpacer);
+  for (let i = start; i < end; i++) {
+    frag.appendChild(_buildVflRow(entries[i]));
+  }
+  frag.appendChild(bottomSpacer);
+  list.replaceChildren(frag);
+  observeThumbs();
+}
+
+function _mountVirtualizedFileList(list, data, files, prevPath) {
+  _teardownVirtualizedFileList();
+  const wrap = document.getElementById('file-list-wrap');
+  const entries = [];
+  if (data.parent && data.parent !== currentPath) {
+    entries.push({ _isParent: true, path: data.parent });
+  }
+  for (const f of files) entries.push(f);
+  const topSpacer = document.createElement('div');
+  topSpacer.className = 'vfl-spacer';
+  topSpacer.setAttribute('aria-hidden', 'true');
+  const bottomSpacer = document.createElement('div');
+  bottomSpacer.className = 'vfl-spacer';
+  bottomSpacer.setAttribute('aria-hidden', 'true');
+  _vflState = { list, wrap, entries, topSpacer, bottomSpacer, lastStart: -1, lastEnd: -1 };
+  if (!prevPath || prevPath !== currentPath) {
+    if (wrap) wrap.scrollTop = 0;
+  }
+  _renderVflSlice();
+  if (wrap) {
+    let rafPending = false;
+    _vflScrollHandler = () => {
+      if (rafPending) return;
+      rafPending = true;
+      requestAnimationFrame(() => {
+        rafPending = false;
+        _renderVflSlice();
+      });
+    };
+    wrap.addEventListener('scroll', _vflScrollHandler, { passive: true });
+  }
 }
 
 let fileItemCounter = 0;
@@ -546,6 +656,16 @@ function makeFileItem(name, isDir, fullPath, o) {
     ${o.download ? `<button class="file-quick" tabindex="-1" aria-label="Download ${escHtml(name)}" title="Download"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button>` : ''}
     <span class="file-ellipsis" role="button" tabindex="0" aria-label="More actions for ${escHtml(name)}" title="More actions"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></span>
   `;
+  const iconEl = div.querySelector('.file-icon');
+  if (iconEl) iconEl.dataset.iconHtml = o.icon || '';
+  div._refs = {
+    checkEl: div.querySelector('.file-select-check'),
+    iconEl,
+    textWrap: div.querySelector('.file-text'),
+    nameEl: div.querySelector('.file-name'),
+    metaEl: div.querySelector('.file-meta'),
+    ellEl: div.querySelector('.file-ellipsis'),
+  };
   return div;
 }
 
@@ -760,6 +880,7 @@ let fileWatchTimer = null;
 function startFileWatcher() {
   if (fileWatchTimer) return;
   const watch = () => {
+    if (window._liveFilePushHealthy) return;
     const sb = document.getElementById('sidebar');
     const sp = document.getElementById('settings-panel');
     if (!sb || sb.classList.contains('hidden') || document.hidden) return;

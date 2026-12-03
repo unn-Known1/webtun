@@ -20,7 +20,7 @@ function walk(relative) {
 for (const directory of ['lib','bin','electron','scripts','public/js','tests']) walk(directory);
 for (const file of ['server.js','verify-version.js','playwright.config.js','public/sw.js','public/commands.js']) check(file);
 const html=fs.readFileSync(path.join(root,'public/index.html'),'utf8');
-const localScripts=[...html.matchAll(/<script[^>]*\bsrc="([^"]+)"/g)].map(m=>m[1]).filter(src=>!src.startsWith('https:'));
+const localScripts=[...html.matchAll(/<script[^>]*\bsrc="([^"]+)"/g)].map(m=>m[1].split('?')[0]).filter(src=>!src.startsWith('https:'));
 const frontend=localScripts.map(src=>fs.readFileSync(path.join(root,'public',src.replace(/^\//,'')),'utf8')).join('\n;\n');
 new vm.Script(frontend,{ filename:'combined frontend' });
 if (/<[^>]*\son(?:click|change|input|keydown|keyup)\s*=/i.test(html + frontend)) {

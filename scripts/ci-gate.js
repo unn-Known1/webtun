@@ -51,8 +51,10 @@ const REQUIRED = [
   'lib/server/auth.js', 'lib/server/terminal.js', 'lib/server/tunnels.js',
   'lib/server/files.js', 'lib/server/git.js', 'lib/server/paths.js',
   'lib/server/process.js', 'lib/server/errors.js', 'lib/server/file-types.js',
-  'lib/server/network.js', 'public/js/actions.js',
+  'lib/server/network.js', 'lib/server/file-watcher.js', 'lib/server/services.js',
+  'lib/webauthn.js', 'public/js/actions.js', 'public/js/editor-adapter.js',
   'public/js/editor-buffers.js', 'public/js/terminal-connection.js',
+  'public/js/palette.js', 'public/js/services.js', 'public/js/hosts.js',
   'node_modules/express/package.json', 'node_modules/ws/package.json',
   'node_modules/multer/package.json', 'node_modules/node-pty/package.json',
 ];
@@ -152,7 +154,7 @@ function main() {
   // 3. Unpacked native binding (platform-aware).
   const unpacked = path.join(resources, 'app.asar.unpacked');
   const needUnpacked = ['node_modules/node-pty/build/Release/pty.node'];
-  if (process.platform === 'win32') needUnpacked.push('node_modules/node-pty/build/Release/winpty-agent.exe');
+  if (process.platform === 'win32' && process.arch !== 'arm64') needUnpacked.push('node_modules/node-pty/build/Release/winpty-agent.exe');
   for (const rel of needUnpacked) {
     const full = path.join(unpacked, ...rel.split('/'));
     if (!fs.existsSync(full)) failures.push(`missing unpacked binary: ${rel}`);

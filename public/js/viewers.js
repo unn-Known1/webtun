@@ -848,15 +848,41 @@ async function renderOfficeDocx(buf) {
   // Never render unsanitized HTML — office files can carry scripts/links.
   const wrap = document.createElement('div');
   wrap.innerHTML = DOMPurify.sanitize(html);
-  // Drop remote images that could leak the session to third parties.
-  wrap.querySelectorAll('img').forEach(img => {
+  // Drop remote images that could leak the session to third parties, and lazy-hydrate
+  // embedded data: images below the fold via IntersectionObserver (F-08 Phase 1).
+  const lazyImgs = [];
+  wrap.querySelectorAll('img').forEach((img, idx) => {
     const src = img.getAttribute('src') || '';
-    if (/^https?:/i.test(src)) img.removeAttribute('src');
+    if (/^https?:/i.test(src)) { img.removeAttribute('src'); return; }
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    if (idx >= 3 && src.startsWith('data:')) {
+      img.dataset.lazySrc = src;
+      img.removeAttribute('src');
+      lazyImgs.push(img);
+    }
   });
   wrap.querySelectorAll('a').forEach(a => { a.setAttribute('target', '_blank'); a.setAttribute('rel', 'noopener'); });
   const content = document.getElementById('office-content');
   content.innerHTML = '';
   content.appendChild(wrap);
+  if (lazyImgs.length && typeof IntersectionObserver !== 'undefined') {
+    const rootEl = document.getElementById('office-wrap') || null;
+    const io = new IntersectionObserver(entries => {
+      for (const en of entries) {
+        if (!en.isIntersecting) continue;
+        const im = en.target;
+        if (im.dataset.lazySrc) {
+          im.src = im.dataset.lazySrc;
+          delete im.dataset.lazySrc;
+        }
+        io.unobserve(im);
+      }
+    }, { root: rootEl, rootMargin: '250px' });
+    lazyImgs.forEach(im => io.observe(im));
+  } else {
+    lazyImgs.forEach(im => { if (im.dataset.lazySrc) { im.src = im.dataset.lazySrc; delete im.dataset.lazySrc; } });
+  }
   const notes = [];
   if (out && out.messages && out.messages.length) notes.push(out.messages.length + ' element(s) simplified');
   notes.push('Read-only');
@@ -923,23 +949,28 @@ function renderOfficeSheet(idx) {
   } catch {}
   // Cell-address iteration (not sheet_to_json) so blank rows/cols keep alignment.
   const enc = window.XLSX.utils.encode_cell, encCol = window.XLSX.utils.encode_col;
-  let html = '<table class="office-grid"><thead><tr><th class="corner" scope="col"></th>';
-  for (let C = range.s.c; C <= endC; C++) html += '<th scope="col">' + encCol(C) + '</th>';
-  html += '</tr></thead><tbody>';
-  for (let R = range.s.r; R <= endR; R++) {
-    html += '<tr><td class="rownum">' + (R + 1) + '</td>';
-    for (let C = range.s.c; C <= endC; C++) {
-      const k = R + ',' + C;
-      if (skip.has(k)) continue;
-      const txt = escHtml(officeCellText(ws[enc({ r: R, c: C })]));
-      const sp = span.get(k);
-      const spanAttr = sp ? ' colspan="' + sp.cs + '" rowspan="' + sp.rs + '"' : '';
-      // Header row renders as <th>, like a real spreadsheet.
-      html += R === headerR ? '<th scope="col"' + spanAttr + '>' + txt + '</th>' : '<td' + spanAttr + '>' + txt + '</td>';
+  const CHUNK_ROWS = 200;
+  let headHtml = '<table class="office-grid"><thead><tr><th class="corner" scope="col"></th>';
+  for (let C = range.s.c; C <= endC; C++) headHtml += '<th scope="col">' + encCol(C) + '</th>';
+  headHtml += '</tr></thead><tbody id="office-grid-tbody"></tbody></table><div id="office-grid-sentinel" aria-hidden="true"></div>';
+
+  const buildRowsHtml = (fromR, toR) => {
+    let chunk = '';
+    for (let R = fromR; R <= toR; R++) {
+      chunk += '<tr><td class="rownum">' + (R + 1) + '</td>';
+      for (let C = range.s.c; C <= endC; C++) {
+        const k = R + ',' + C;
+        if (skip.has(k)) continue;
+        const txt = escHtml(officeCellText(ws[enc({ r: R, c: C })]));
+        const sp = span.get(k);
+        const spanAttr = sp ? ' colspan="' + sp.cs + '" rowspan="' + sp.rs + '"' : '';
+        chunk += R === headerR ? '<th scope="col"' + spanAttr + '>' + txt + '</th>' : '<td' + spanAttr + '>' + txt + '</td>';
+      }
+      chunk += '</tr>';
     }
-    html += '</tr>';
-  }
-  html += '</tbody></table>';
+    return chunk;
+  };
+
   const notes = [];
   notes.push(names[idx] + (names.length > 1 ? ' (' + (idx + 1) + '/' + names.length + ')' : ''));
   if (endR < range.e.r || endC < range.e.c) {
@@ -950,10 +981,35 @@ function renderOfficeSheet(idx) {
   notes.push('Read-only');
   buildOfficeSheetSelect(names, idx);
   const contentEl = document.getElementById('office-content');
-  contentEl.innerHTML = '<div class="office-filter-bar"><input type="search" id="office-row-filter" placeholder="Filter rows…" aria-label="Filter spreadsheet rows"></div>' + html;
+  contentEl.innerHTML = '<div class="office-filter-bar"><input type="search" id="office-row-filter" placeholder="Filter rows…" aria-label="Filter spreadsheet rows"></div>' + headHtml;
+  const tbody = document.getElementById('office-grid-tbody');
+  const sentinel = document.getElementById('office-grid-sentinel');
+  let nextR = range.s.r;
+  const appendNextChunk = () => {
+    if (!tbody || nextR > endR) return false;
+    const toR = Math.min(endR, nextR + CHUNK_ROWS - 1);
+    tbody.insertAdjacentHTML('beforeend', buildRowsHtml(nextR, toR));
+    nextR = toR + 1;
+    return nextR <= endR;
+  };
+  appendNextChunk();
+
+  if (nextR <= endR && sentinel && typeof IntersectionObserver !== 'undefined') {
+    const rootEl = document.getElementById('office-wrap') || null;
+    const sheetIO = new IntersectionObserver(entries => {
+      if (entries.some(e => e.isIntersecting)) {
+        if (!appendNextChunk()) sheetIO.disconnect();
+      }
+    }, { root: rootEl, rootMargin: '300px' });
+    sheetIO.observe(sentinel);
+  } else {
+    while (appendNextChunk()) {}
+  }
+
   const filterIn = document.getElementById('office-row-filter');
   if (filterIn) {
     filterIn.addEventListener('input', () => {
+      while (appendNextChunk()) {}
       const q = filterIn.value.trim().toLowerCase();
       const rows = contentEl.querySelectorAll('.office-grid tbody tr');
       rows.forEach((tr, rIdx) => {

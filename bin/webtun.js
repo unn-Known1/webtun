@@ -33,6 +33,7 @@ function printHelp() {
     --host, -h <host>     Host to bind to (default: 0.0.0.0 or $HOST; --host=... also works)
     --pin <pin>           PIN for authentication (default: $PIN)
     --tunnel, -t          Start a Cloudflare Tunnel for remote access
+    --tunnel-token-file <path>  Read Cloudflare Named Tunnel token from file into env
     --ssh                 Enable SSH Access on startup
     --ssh-port <port>     Expected SSH port (default: 2222 or $SSH_PORT)
     --update, --upgrade   Check for updates and upgrade to the latest version
@@ -52,6 +53,7 @@ function printHelp() {
     ALLOWED_ORIGINS       extra WebSocket origins, comma-separated (custom hostnames)
     PREVIEW_PORTS         restrict app-preview targets, comma-separated (default: any)
     SSH_PORT              expected SSH port shown in Settings → SSH Access (default: 2222)
+    CLOUDFLARE_TUNNEL_TOKEN  Cloudflare Zero Trust Named Tunnel token (auto-starts on boot)
     XDG_CONFIG_HOME       where runtime state lives (default: ~/.config/webtun)
 
   Examples:
@@ -130,6 +132,21 @@ function parseArgs(argv) {
       i++;
     } else if (arg === '--tunnel' || arg === '-t') {
       opts.tunnel = true;
+    } else if (arg === '--tunnel-token-file') {
+      const raw = eqVal !== null ? eqVal : ((!argv[i+1] || argv[i+1].startsWith('-')) ? null : argv[++i]);
+      if (!raw) {
+        console.error('Error: --tunnel-token-file requires a file path');
+        process.exit(1);
+      }
+      try {
+        const fs = require('fs');
+        const tok = fs.readFileSync(raw, 'utf8').trim();
+        if (!tok) throw new Error('token file is empty');
+        process.env.CLOUDFLARE_TUNNEL_TOKEN = tok;
+      } catch (e) {
+        console.error('Error: failed to read --tunnel-token-file:', e.message);
+        process.exit(1);
+      }
     } else if (arg === '--ssh') {
       opts.ssh = true;
     } else if (arg === '--ssh-port') {

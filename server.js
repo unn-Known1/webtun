@@ -325,7 +325,7 @@ let _migrated = false;
 function migrateLegacyState() {
   if (_migrated) return;
   _migrated = true;
-  for (const _f of ['.env', '.cmdhist.json', '.tunnels.json', '.ssh-state.json', '.trusted-devices.json', 'license.json', 'pending-licenses.json', 'tunnel-url.txt', 'audit-log.json', 'library.json', 'bookmarks.json', 'policy.json']) {
+  for (const _f of ['.env', '.cmdhist.json', '.tunnels.json', '.ssh-state.json', '.trusted-devices.json', '.webauthn.json', '.users.json', 'hosts.json', 'license.json', 'pending-licenses.json', 'tunnel-url.txt', 'audit-log.json', 'library.json', 'bookmarks.json', 'policy.json']) {
     try {
       const _dst = path.join(DATA_DIR, _f), _src = path.join(__dirname, _f);
       if (DATA_DIR !== __dirname && !fs.existsSync(_dst) && fs.existsSync(_src)) {
@@ -368,11 +368,11 @@ const auth = createAuthService({
     audit: (action, req, details) => { try { logAudit(action, req, details); } catch {} },
   },
 });
-const { checkPin, requirePinSet, getSession, rawPinAllowed, isLoopbackReq, isLoopbackSocket, constantTimeEqual, describeChanger } = auth;
+const { checkPin, requirePinSet, requireRole, isViewerReq, getSession, rawPinAllowed, isLoopbackReq, isLoopbackSocket, constantTimeEqual, describeChanger } = auth;
 
 const { createAuditAndSyncService } = require('./lib/server/audit');
 const auditSync = createAuditAndSyncService({
-  app, checkPin, rateLimiter, authRateLimiter, dataDir: DATA_DIR, describeChanger,
+  app, checkPin, rateLimiter, authRateLimiter, dataDir: DATA_DIR, describeChanger, requireRole, allowFullFs: ALLOW_FULL_FS,
 });
 const { logAudit } = auditSync;
 
@@ -430,7 +430,7 @@ app.get('/api/license/status', checkPin, (req, res) => {
   try { res.json(licenseStatusJson()); } catch (e) { sendErr(res, e, 500); }
 });
 
-app.post('/api/license', authRateLimiter, checkPin, (req, res) => {
+app.post('/api/license', authRateLimiter, checkPin, requireRole('admin'), (req, res) => {
   try {
     const key = req.body && req.body.key;
     if (typeof key !== 'string' || !key.trim()) return res.status(400).json({ error: 'key required' });
@@ -442,7 +442,7 @@ app.post('/api/license', authRateLimiter, checkPin, (req, res) => {
   } catch (e) { sendErr(res, e, e && e.status ? e.status : 500); }
 });
 
-app.delete('/api/license', authRateLimiter, checkPin, (req, res) => {
+app.delete('/api/license', authRateLimiter, checkPin, requireRole('admin'), (req, res) => {
   try {
     licenseLib.deleteLicense();
     try { logAudit('license.remove', req, {}); } catch {}
@@ -451,24 +451,27 @@ app.delete('/api/license', authRateLimiter, checkPin, (req, res) => {
 });
 
 // ── Billing (Stripe Checkout + webhook key minting, zero extra deps) ───
-// Optional: without STRIPE_SECRET_KEY these routes answer 501 with a hint.
-// Checkout Sessions are created via the Stripe REST API with fetch; webhook
-// signatures are HMAC-checked with node:crypto. The webhook mints a license
-// key and stores a one-time claim token — the success page claims it, so no
-// mailer is needed for the MVP. Subscription renewals land in
-// GET /api/billing/renewals (authed) for the admin to paste.
 const billing = require('./lib/server/billing').createBillingService({ license: licenseLib, statusJson: licenseStatusJson });
-app.post('/api/billing/checkout', authRateLimiter, checkPin, billing.checkout);
-app.post('/api/billing/portal', authRateLimiter, checkPin, billing.portal);
+app.post('/api/billing/checkout', authRateLimiter, checkPin, requireRole('admin'), billing.checkout);
+app.post('/api/billing/portal', authRateLimiter, checkPin, requireRole('admin'), billing.portal);
 app.get('/api/billing/claim', rateLimiter, billing.claim);
-app.get('/api/billing/renewals', checkPin, billing.renewals);
-app.post('/api/billing/renewals/claim', authRateLimiter, checkPin, billing.renewalClaim);
+app.get('/api/billing/renewals', checkPin, requireRole('admin'), billing.renewals);
+app.post('/api/billing/renewals/claim', authRateLimiter, checkPin, requireRole('admin'), billing.renewalClaim);
 function billingWebhookHandler(req, res) { return billing.webhook(req, res); }
+
+const { createServicesService } = require('./lib/server/services');
+const servicesService = createServicesService({
+  app, checkPin, requirePinSet, requireRole, rateLimiter, authRateLimiter, spawnRead, logAudit,
+});
+
+const { createFileWatcherService } = require('./lib/server/file-watcher');
+const fileWatcher = createFileWatcherService();
 
 const { createTerminalService } = require('./lib/server/terminal');
 const terminal = createTerminalService({
   app, wss, pty, auth, paths, port: PORT, dataDir: DATA_DIR, shell: SHELL, workspaceRoot: WORKSPACE_ROOT,
   getPreviewClients: () => previewWSS.clients,
+  consumeExecTicket: servicesService.consumeExecTicket,
 });
 const { getTMUX, tmuxKind, tmuxClaimPath, readTmuxClaim, writeTmuxClaim, releaseTmuxClaim, tmuxClaimLive, broadcastClientEvent } = terminal;
 
@@ -478,7 +481,7 @@ app.get('/api/home', checkPin, (req, res) => {
 });
 
 const { registerFileRoutes } = require('./lib/server/files');
-registerFileRoutes({ app, checkPin, rateLimiter, paths, auth, workspaceRoot: WORKSPACE_ROOT, allowFullFs: ALLOW_FULL_FS });
+registerFileRoutes({ app, checkPin, requireRole, isViewerReq, rateLimiter, paths, auth, workspaceRoot: WORKSPACE_ROOT, allowFullFs: ALLOW_FULL_FS, fileWatcher });
 
 // ── Network info ──────────────────────────────────────────────────────
 const NET_STATS_TTL_MS = 2000;
@@ -749,7 +752,7 @@ app.get('/api/history', checkPin, (req, res) => {
   res.json({ history: cmdHistory, max: cmdHistMax });
 });
 
-app.post('/api/history', checkPin, (req, res) => {
+app.post('/api/history', checkPin, requireRole('operator', 'admin'), (req, res) => {
   try {
     const { cmd, max } = req.body;
     if (max !== undefined) {
@@ -783,13 +786,13 @@ app.post('/api/history', checkPin, (req, res) => {
   }
 });
 
-app.delete('/api/history', checkPin, (req, res) => {
+app.delete('/api/history', checkPin, requireRole('operator', 'admin'), (req, res) => {
   cmdHistory = [];
   saveCmdHistory();
   res.json({ success: true });
 });
 
-app.delete('/api/history/:index', checkPin, (req, res) => {
+app.delete('/api/history/:index', checkPin, requireRole('operator', 'admin'), (req, res) => {
   const idx = parseInt(req.params.index);
   if (isNaN(idx) || idx < 0 || idx >= cmdHistory.length) {
     return res.status(400).json({ error: 'invalid index' });
@@ -800,7 +803,7 @@ app.delete('/api/history/:index', checkPin, (req, res) => {
 });
 
 const { registerGitRoutes } = require('./lib/server/git');
-registerGitRoutes({ app, checkPin, rateLimiter, paths, workspaceRoot: WORKSPACE_ROOT, allowFullFs: ALLOW_FULL_FS });
+registerGitRoutes({ app, checkPin, requireRole, isViewerReq, rateLimiter, paths, workspaceRoot: WORKSPACE_ROOT, allowFullFs: ALLOW_FULL_FS });
 
 // ── System stats ────────────────────────────────────────────────────
 // Stats are polled repeatedly by the UI, and each miss shells out to df/ps/nvidia-smi
@@ -1001,7 +1004,7 @@ app.get('/api/system', checkPin, async (req, res) => {
 });
 
 // ── Kill process (from System Stats) ────────────────────────────────
-app.post('/api/system/kill', checkPin, requirePinSet, async (req, res) => {
+app.post('/api/system/kill', checkPin, requirePinSet, requireRole('admin'), async (req, res) => {
   try {
     const raw = req.body && (req.body.pid ?? req.body.id);
     const pid = parseInt(raw, 10);
@@ -1030,7 +1033,7 @@ app.post('/api/system/kill', checkPin, requirePinSet, async (req, res) => {
 // ── Shutdown server (from Settings → Exit app) ─────────────────────
 // Stops tunnels/PTYs via cleanup(), then exits. Authed + PIN-protected
 // like /api/system/kill so an open instance can't be killed remotely.
-app.post('/api/system/shutdown', checkPin, requirePinSet, (req, res) => {
+app.post('/api/system/shutdown', checkPin, requirePinSet, requireRole('admin'), (req, res) => {
   res.json({ success: true, message: 'Shutting down' });
   // Let the response flush before tearing down.
   setTimeout(() => {
@@ -1044,15 +1047,13 @@ app.post('/api/system/shutdown', checkPin, requirePinSet, (req, res) => {
 });
 
 const { createTunnelService } = require('./lib/server/tunnels');
-const tunnelService = createTunnelService({ app, checkPin, dataDir: DATA_DIR, allowFullFs: ALLOW_FULL_FS, licenseStatus: () => licenseLib.status() });
+const tunnelService = createTunnelService({
+  app, checkPin, requirePinSet, requireRole, logAudit,
+  dataDir: DATA_DIR, allowFullFs: ALLOW_FULL_FS, licenseStatus: () => licenseLib.status(),
+});
 const findCloudflared = (...args) => require('./lib/cloudflared').findCloudflared(...args);
 
 // ── SSH access (on-demand credentials for external SSH clients) ────────
-// Optional, off by default: credentials exist only after an explicit
-// PIN-authed POST. Key-only (ed25519), current-user authorized_keys,
-// managed lines tagged `webtun:<id>` so revoke never touches foreign keys.
-// Creation/deletion require PIN protection (requirePinSet) so an open
-// instance can't mint shell access for anyone on the network.
 const sshLib = new Proxy({}, { get(_t, prop) { const m = require('./lib/ssh'); return m[prop]; } });
 
 app.get('/api/ssh/status', rateLimiter, checkPin, async (req, res) => {
@@ -1067,7 +1068,7 @@ app.get('/api/ssh/keys', rateLimiter, checkPin, (req, res) => {
   } catch (e) { sendErr(res, e, 500); }
 });
 
-app.post('/api/ssh/credentials', authRateLimiter, checkPin, requirePinSet, requirePro, (req, res) => {
+app.post('/api/ssh/credentials', authRateLimiter, checkPin, requirePinSet, requireRole('admin'), requirePro, (req, res) => {
   try {
     sshLib.requireSshEnabled(DATA_DIR);
     const label = req.body && req.body.label;
@@ -1091,7 +1092,7 @@ app.post('/api/ssh/credentials', authRateLimiter, checkPin, requirePinSet, requi
   } catch (e) { sendErr(res, e, e && e.status ? e.status : 500); }
 });
 
-app.delete('/api/ssh/keys/:id', authRateLimiter, checkPin, requirePinSet, requirePro, (req, res) => {
+app.delete('/api/ssh/keys/:id', authRateLimiter, checkPin, requirePinSet, requireRole('admin'), requirePro, (req, res) => {
   try {
     const out = sshLib.revokeCredential(DATA_DIR, req.params.id);
     try { console.log(`  SSH credential revoked: ${req.params.id} (${out.label || ''})`); } catch {}
@@ -1108,14 +1109,14 @@ app.delete('/api/ssh/keys/:id', authRateLimiter, checkPin, requirePinSet, requir
   } catch (e) { sendErr(res, e, e && e.status ? e.status : 500); }
 });
 
-app.post('/api/ssh/port', authRateLimiter, checkPin, requirePinSet, requirePro, (req, res) => {
+app.post('/api/ssh/port', authRateLimiter, checkPin, requirePinSet, requireRole('admin'), requirePro, (req, res) => {
   try {
     sshLib.requireSshEnabled(DATA_DIR);
     res.json(sshLib.setExpectedPort(DATA_DIR, req.body && req.body.port));
   } catch (e) { sendErr(res, e, e && e.status ? e.status : 500); }
 });
 
-app.post('/api/ssh/cleanup', authRateLimiter, checkPin, requirePinSet, requirePro, (req, res) => {
+app.post('/api/ssh/cleanup', authRateLimiter, checkPin, requirePinSet, requireRole('admin'), requirePro, (req, res) => {
   try {
     const out = sshLib.cleanupOrphanedLines(DATA_DIR);
     try { console.log(`  SSH orphan cleanup: removed ${out.removedLines} line(s)`); } catch {}
@@ -1123,11 +1124,6 @@ app.post('/api/ssh/cleanup', authRateLimiter, checkPin, requirePinSet, requirePr
   } catch (e) { sendErr(res, e, e && e.status ? e.status : 500); }
 });
 
-// ── SSH easy setup (one-click sshd / firewall / Tailscale / built-in SSH)
-// Read-only checks are cheap; every fix action is allow-listed server-side,
-// sudo -n only (never a password over the wire), and PIN-gated like the rest
-// of the SSH surface. Slow installs (apt, downloads) run async: the route
-// answers 202 and the outcome lands on the next GET.
 const sshSetup = new Proxy({}, { get(_t, prop) { const m = require('./lib/ssh-setup'); return m[prop]; } });
 
 app.get('/api/ssh/setup', rateLimiter, checkPin, async (req, res) => {
@@ -1145,7 +1141,7 @@ app.get('/api/ssh/setup', rateLimiter, checkPin, async (req, res) => {
   } catch (e) { sendErr(res, e, 500); }
 });
 
-app.post('/api/ssh/setup/:action', authRateLimiter, checkPin, requirePinSet, requirePro, async (req, res) => {
+app.post('/api/ssh/setup/:action', authRateLimiter, checkPin, requirePinSet, requireRole('admin'), requirePro, async (req, res) => {
   try {
     const action = String(req.params.action || '');
     const body = req.body || {};
@@ -1160,10 +1156,7 @@ app.post('/api/ssh/setup/:action', authRateLimiter, checkPin, requirePinSet, req
   } catch (e) { sendErr(res, e, e && e.status ? e.status : 500); }
 });
 
-// Master switch backing Settings → Features → SSH Access. Turning it OFF is
-// a real teardown: the supervised built-in sshd stops and a WebTun-started
-// Tailnet disconnects (revoke/cleanup stay available — off is never a trap).
-app.post('/api/ssh/enabled', authRateLimiter, checkPin, requirePinSet, requirePro, async (req, res) => {
+app.post('/api/ssh/enabled', authRateLimiter, checkPin, requirePinSet, requireRole('admin'), requirePro, async (req, res) => {
   try {
     const on = !!(req.body && req.body.on);
     const out = await sshSetup.setSshFeatureEnabled(DATA_DIR, on);
@@ -1590,6 +1583,8 @@ server.on('upgrade', (req, socket, head) => {
 // ─────────────────────────────────────────────────────────────────────
 
 function cleanup() {
+  try { servicesService.dispose(); } catch {}
+  try { fileWatcher.dispose(); } catch {}
   tunnelService.dispose();
   terminal.dispose();
   auth.dispose();
@@ -1618,6 +1613,17 @@ function startServer(opts = {}) {
       if (auth.pin) console.log(`  PIN protection enabled`);
       console.log('');
       terminal.startNamespace();
+      // Auto-start Named Cloudflare Tunnel if CLOUDFLARE_TUNNEL_TOKEN is provided
+      const envTunnelToken = (process.env.CLOUDFLARE_TUNNEL_TOKEN || '').trim();
+      if (envTunnelToken && typeof tunnelService.startNamedTunnel === 'function') {
+        tunnelService.startNamedTunnel({
+          token: envTunnelToken,
+          label: process.env.CLOUDFLARE_TUNNEL_LABEL || 'Env Named Tunnel',
+          hostname: process.env.CLOUDFLARE_TUNNEL_HOSTNAME || '',
+        }).catch(err => {
+          console.error('  Named tunnel failed to start:', err && err.message ? err.message : err);
+        });
+      }
       // Restore the built-in SSH daemon if the user left it enabled (async:
       // a slow sshd start must not delay the ready log).
       try {

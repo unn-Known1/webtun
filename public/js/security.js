@@ -487,19 +487,23 @@ function renderTunnels() {
     row.className = 'tunnel-row';
     const label = document.createElement('div');
     label.className = 'tunnel-label';
-    label.textContent = t.localUrl;
+    label.textContent = t.mode === 'named' ? (t.label || t.hostname || 'Named Tunnel') : t.localUrl;
+    if (t.mode === 'named') {
+      const nb = document.createElement('span');
+      nb.className = 'tunnel-mode-badge';
+      nb.textContent = 'Named';
+      label.appendChild(nb);
+    }
     row.appendChild(label);
     const inner = document.createElement('div');
     inner.className = 'tunnel-inner';
     const urlSpan = document.createElement('span');
     urlSpan.className = 'tunnel-url';
-    urlSpan.textContent = t.tunnelUrl;
-    urlSpan.title = t.tunnelUrl;
+    urlSpan.textContent = t.tunnelUrl || (t.hostname ? 'https://' + t.hostname : 'Named tunnel');
+    urlSpan.title = urlSpan.textContent;
     inner.appendChild(urlSpan);
     const status = document.createElement('span');
     status.className = 'tunnel-status';
-    // `dead` = the watchdog gave up after its retries, so the tunnel will not
-    // come back on its own — distinct from a transient "Orphan".
     const isDead = t.dead === true;
     status.style.background = isDead ? 'var(--red)' : (t.alive ? 'var(--green)' : 'var(--yellow)');
     status.style.color = 'var(--bg)';
@@ -526,15 +530,25 @@ function renderTunnels() {
     copyBtn.title = 'Copy';
     copyBtn.setAttribute('aria-label', 'Copy tunnel URL');
     copyBtn.appendChild(mkSvg('12','12','0 0 24 24','<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>'));
-    copyBtn.addEventListener('click', () => copyText(t.tunnelUrl));
+    copyBtn.addEventListener('click', () => copyText(urlSpan.textContent));
     inner.appendChild(copyBtn);
-    const openBtn = document.createElement('button');
-    openBtn.className = 'icon-btn tunnel-btn';
-    openBtn.title = 'Open in new tab';
-    openBtn.setAttribute('aria-label', 'Open tunnel in new tab');
-    openBtn.appendChild(mkSvg('12','12','0 0 24 24','<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>'));
-    openBtn.addEventListener('click', () => window.open(t.tunnelUrl, '_blank', 'noopener,noreferrer'));
-    inner.appendChild(openBtn);
+    if (t.tunnelUrl && /^https?:\/\//i.test(t.tunnelUrl)) {
+      const openBtn = document.createElement('button');
+      openBtn.className = 'icon-btn tunnel-btn';
+      openBtn.title = 'Open in new tab';
+      openBtn.setAttribute('aria-label', 'Open tunnel in new tab');
+      openBtn.appendChild(mkSvg('12','12','0 0 24 24','<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>'));
+      openBtn.addEventListener('click', () => {
+        const a = document.createElement('a');
+        a.href = t.tunnelUrl;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      });
+      inner.appendChild(openBtn);
+    }
     const stopBtn = document.createElement('button');
     stopBtn.className = 'icon-btn tunnel-btn stop';
     stopBtn.title = 'Stop';
@@ -547,22 +561,47 @@ function renderTunnels() {
   });
 }
 
+function toggleTunnelMode() {
+  const modeSel = document.getElementById('tunnel-mode-select');
+  const mode = modeSel ? modeSel.value : 'quick';
+  const quickRow = document.getElementById('tunnel-quick-fields');
+  const namedRow = document.getElementById('tunnel-named-fields');
+  if (quickRow) quickRow.hidden = mode === 'named';
+  if (namedRow) namedRow.hidden = mode !== 'named';
+  clearFieldError('tunnel-field-error');
+}
+
 async function createTunnel() {
   const btn = document.getElementById('tunnel-create-btn');
   if (btn && btn.dataset.busy === 'true') return;
-  const url = document.getElementById('tunnel-url').value.trim();
-  if (!url) { showFieldError('tunnel-field-error', 'Enter a local URL'); return; }
+  const mode = document.getElementById('tunnel-mode-select')?.value || 'quick';
+  const payload = { mode };
+  if (mode === 'named') {
+    const tokenEl = document.getElementById('tunnel-named-token');
+    const hostEl = document.getElementById('tunnel-named-hostname');
+    const labelEl = document.getElementById('tunnel-named-label');
+    const token = (tokenEl?.value || '').trim();
+    const hostname = (hostEl?.value || '').trim();
+    const label = (labelEl?.value || '').trim();
+    if (!token) { showFieldError('tunnel-field-error', 'Paste your Cloudflare Tunnel token'); return; }
+    payload.token = token;
+    if (hostname) payload.hostname = hostname;
+    if (label) payload.label = label;
+    if (tokenEl) tokenEl.value = '';
+  } else {
+    const url = (document.getElementById('tunnel-url')?.value || '').trim();
+    if (!url) { showFieldError('tunnel-field-error', 'Enter a local URL'); return; }
+    payload.url = url;
+  }
   clearFieldError('tunnel-field-error');
   setBtnBusy(btn, true);
-  document.getElementById('tunnel-status').textContent = 'Creating tunnel…';
-  // First tunnel use may trigger a one-time cloudflared download on the
-  // server (503 + downloading:true). Poll within the 30s api() cap.
+  document.getElementById('tunnel-status').textContent = mode === 'named' ? 'Connecting named tunnel…' : 'Creating tunnel…';
   let r;
   for (let attempt = 0; ; attempt++) {
     r = await api('/api/tunnel', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url })
+      body: JSON.stringify(payload)
     });
     if (!r.downloading || attempt >= 23) break;
     document.getElementById('tunnel-status').textContent =
@@ -571,14 +610,15 @@ async function createTunnel() {
   }
   setBtnBusy(btn, false);
   if (r.success) {
-    tunnelList.push({ id: r.id, tunnelUrl: r.url, localUrl: url, alive: true, createdAt: Date.now() });
-    renderTunnels();
+    await restoreTunnels();
     if (r.warning) {
       document.getElementById('tunnel-status').textContent = r.warning;
       toast(r.warning, 'warning');
     } else {
-      document.getElementById('tunnel-status').textContent = '';
-      toast('Tunnel ready: ' + r.url, 'success');
+      document.getElementById('tunnel-status').textContent = mode === 'named'
+        ? 'Connected. Remember to add your custom hostname to ALLOWED_ORIGINS in Runtime Policy if accessed cross-origin.'
+        : '';
+      toast('Tunnel ready: ' + (r.url || r.hostname || 'Named tunnel'), 'success');
     }
   } else {
     document.getElementById('tunnel-status').textContent = '';
@@ -649,6 +689,8 @@ async function refreshLicense() {
   refreshRenewals();
   try { loadRuntimePolicy(); } catch {}
   try { refreshAuditLog(); } catch {}
+  try { refreshPasskeys(); } catch {}
+  try { refreshUsers(); } catch {}
 }
 async function saveLicenseKey() {
   const input = document.getElementById('lic-key');
@@ -866,19 +908,21 @@ function filterAuditLog() {
 function renderAuditLog() {
   const list = document.getElementById('audit-log-list');
   if (!list) return;
-  const q = (document.getElementById('audit-filter-input')?.value || '').trim().toLowerCase();
-  const entries = q
-    ? _auditEntriesCache.filter(e =>
-        String(e.action || '').toLowerCase().includes(q) ||
-        String(e.ip || '').toLowerCase().includes(q) ||
-        String(e.device || e.actor || '').toLowerCase().includes(q) ||
-        String(e.detail || '').toLowerCase().includes(q)
-      )
-    : _auditEntriesCache;
+  const qEl = document.getElementById('audit-search-input') || document.getElementById('audit-filter-input');
+  const q = (qEl?.value || '').trim().toLowerCase();
+  const roleFilter = (document.getElementById('audit-role-filter')?.value || '').trim().toLowerCase();
+  const entries = _auditEntriesCache.filter(e => {
+    if (roleFilter && String(e.role || '').toLowerCase() !== roleFilter) return false;
+    if (!q) return true;
+    return String(e.action || '').toLowerCase().includes(q) ||
+      String(e.ip || '').toLowerCase().includes(q) ||
+      String(e.username || e.device || e.actor || '').toLowerCase().includes(q) ||
+      String(e.detail || '').toLowerCase().includes(q);
+  });
 
   list.innerHTML = '';
   if (!entries.length) {
-    setListMessage(list, q ? 'No matching audit events.' : 'No audit events recorded yet.');
+    setListMessage(list, (q || roleFilter) ? 'No matching audit events.' : 'No audit events recorded yet.');
     return;
   }
   for (const ev of entries.slice(0, 100)) {
@@ -895,8 +939,8 @@ function renderAuditLog() {
     const sub = document.createElement('div');
     sub.className = 'settings-session-meta';
     const ts = ev.at ? new Date(ev.at).toLocaleString() : '';
-    const dev = ev.device || ev.actor || '';
-    sub.textContent = `${ev.ip || 'local'}${dev ? ' · ' + dev : ''}${ts ? ' · ' + ts : ''}`;
+    const who = ev.username ? `${ev.username}${ev.role ? ' (' + ev.role + ')' : ''}` : (ev.device || ev.actor || '');
+    sub.textContent = `${ev.ip || 'local'}${who ? ' · ' + who : ''}${ts ? ' · ' + ts : ''}`;
     info.appendChild(title);
     info.appendChild(sub);
     row.appendChild(info);
@@ -906,8 +950,14 @@ function renderAuditLog() {
 
 function exportAuditLog(format) {
   const fmt = format === 'csv' ? 'csv' : 'json';
+  const params = new URLSearchParams({ format: fmt, token: authToken || '' });
+  const roleFilter = (document.getElementById('audit-role-filter')?.value || '').trim();
+  const qEl = document.getElementById('audit-search-input') || document.getElementById('audit-filter-input');
+  const q = (qEl?.value || '').trim();
+  if (roleFilter) params.set('role', roleFilter);
+  if (q) params.set('action', q);
   const a = document.createElement('a');
-  a.href = `/api/audit/export?format=${fmt}&token=${encodeURIComponent(authToken)}`;
+  a.href = `/api/audit/export?${params.toString()}`;
   a.download = `webtun-audit.${fmt}`;
   document.body.appendChild(a);
   a.click();
@@ -929,6 +979,332 @@ async function clearAuditLog() {
     toast('Audit log cleared', 'info');
   } else {
     toast((r && r.error) || 'Failed to clear audit log', 'error');
+  }
+}
+
+// ── WebAuthn / Passkeys (F-05) ──
+function _b64uToBuf(b64u) {
+  const pad = '='.repeat((4 - (b64u.length % 4)) % 4);
+  const b64 = String(b64u).replace(/-/g, '+').replace(/_/g, '/') + pad;
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out.buffer;
+}
+
+function _bufToB64u(buf) {
+  const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function checkWebAuthnStatus() {
+  const btn = document.getElementById('pin-passkey-btn');
+  if (!btn) return;
+  if (!window.PublicKeyCredential || !navigator.credentials) {
+    btn.hidden = true;
+    return;
+  }
+  try {
+    const r = await fetch('/api/auth/webauthn/status').then(x => x.json());
+    btn.hidden = !(r && r.available && r.count > 0);
+  } catch {
+    btn.hidden = true;
+  }
+}
+
+async function loginWithPasskey() {
+  const btn = document.getElementById('pin-passkey-btn');
+  const pinError = document.getElementById('pin-error');
+  if (!window.PublicKeyCredential || !navigator.credentials) {
+    if (pinError) pinError.textContent = 'Passkeys are not supported in this browser.';
+    return;
+  }
+  if (btn) setBtnBusy(btn, true);
+  if (pinError) pinError.textContent = '';
+  try {
+    const optRes = await fetch('/api/auth/webauthn/login/options', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({})
+    }).then(x => x.json());
+    if (!optRes || optRes.error || !optRes.publicKey) {
+      if (pinError) pinError.textContent = (optRes && optRes.error) || 'Passkey sign-in unavailable';
+      return;
+    }
+    const pk = Object.assign({}, optRes.publicKey, {
+      challenge: _b64uToBuf(optRes.publicKey.challenge),
+      allowCredentials: (optRes.publicKey.allowCredentials || []).map(c => Object.assign({}, c, { id: _b64uToBuf(c.id) })),
+    });
+    const cred = await navigator.credentials.get({ publicKey: pk });
+    if (!cred) throw new Error('Passkey sign-in canceled');
+    const rememberCheckbox = document.getElementById('pin-remember');
+    const remember = rememberCheckbox ? !!rememberCheckbox.checked : true;
+    const verifyRes = await fetch('/api/auth/webauthn/login/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        challengeId: optRes.challengeId,
+        credential: {
+          id: cred.id,
+          rawId: _bufToB64u(cred.rawId),
+          type: cred.type,
+          response: {
+            clientDataJSON: _bufToB64u(cred.response.clientDataJSON),
+            authenticatorData: _bufToB64u(cred.response.authenticatorData),
+            signature: _bufToB64u(cred.response.signature),
+          }
+        },
+        device: clientDeviceLabel(),
+        deviceId: getOrCreateDeviceId(),
+        remember,
+      })
+    }).then(x => x.json());
+    if (verifyRes && verifyRes.success && verifyRes.token) {
+      authToken = verifyRes.token;
+      if (verifyRes.safeToken && verifyRes.deviceId) storeSafeDevice(verifyRes.deviceId, verifyRes.safeToken);
+      if (verifyRes.pending) { enterWaitingRoom(verifyRes.token, verifyRes.expiresAt || 0); return; }
+      storeSessionToken(verifyRes.token);
+      unlockApp();
+    } else {
+      if (pinError) pinError.textContent = (verifyRes && verifyRes.error) || 'Passkey verification failed';
+    }
+  } catch (e) {
+    if (pinError) pinError.textContent = (e && e.name === 'NotAllowedError') ? 'Passkey prompt canceled.' : (e && e.message) || 'Passkey sign-in failed';
+  } finally {
+    if (btn) setBtnBusy(btn, false);
+  }
+}
+
+async function refreshPasskeys() {
+  const list = document.getElementById('passkeys-list');
+  const note = document.getElementById('passkeys-note');
+  if (!list || !window._appUnlocked) return;
+  try {
+    const r = await api('/api/auth/webauthn/credentials');
+    if (note) {
+      note.textContent = r && r.available === false
+        ? (r.reason || 'Passkeys require HTTPS or localhost (IP literals are rejected by WebAuthn).')
+        : 'Sign in with Face ID, Touch ID, Windows Hello, or a hardware security key.';
+    }
+    const creds = Array.isArray(r && r.credentials) ? r.credentials : [];
+    list.innerHTML = '';
+    if (!creds.length) {
+      setListMessage(list, 'No passkeys registered on this server.');
+      return;
+    }
+    for (const c of creds) {
+      const row = document.createElement('div');
+      row.className = 'settings-session';
+      const info = document.createElement('div');
+      info.className = 'settings-session-info';
+      const title = document.createElement('div');
+      title.className = 'settings-session-title';
+      title.textContent = c.label || 'Passkey';
+      const meta = document.createElement('div');
+      meta.className = 'settings-session-meta';
+      meta.textContent = `Added ${c.createdAt ? new Date(c.createdAt).toLocaleDateString() : '—'}${c.lastUsedAt ? ' · Last used ' + new Date(c.lastUsedAt).toLocaleDateString() : ''}`;
+      info.append(title, meta);
+      const del = document.createElement('button');
+      del.className = 'btn btn-ghost sm';
+      del.textContent = 'Remove';
+      del.dataset.action = 'delete-passkey';
+      del.dataset.credId = c.id;
+      row.append(info, del);
+      list.appendChild(row);
+    }
+  } catch {
+    setListMessage(list, 'Could not load passkeys.');
+  }
+}
+
+async function registerPasskey() {
+  const btn = document.getElementById('passkey-register-btn');
+  const labelInp = document.getElementById('passkey-label');
+  if (!window.PublicKeyCredential || !navigator.credentials) {
+    toast('Passkeys are not supported in this browser', 'error');
+    return;
+  }
+  const label = (labelInp?.value || '').trim() || clientDeviceLabel() || 'Passkey';
+  if (btn) setBtnBusy(btn, true);
+  try {
+    const optRes = await api('/api/auth/webauthn/register/options', {
+      method: 'POST',
+      body: JSON.stringify({ label })
+    });
+    if (!optRes || optRes.error || !optRes.publicKey) {
+      toast((optRes && optRes.error) || 'Could not start passkey registration', 'error');
+      return;
+    }
+    const pk = Object.assign({}, optRes.publicKey, {
+      challenge: _b64uToBuf(optRes.publicKey.challenge),
+      user: Object.assign({}, optRes.publicKey.user, { id: _b64uToBuf(optRes.publicKey.user.id) }),
+      excludeCredentials: (optRes.publicKey.excludeCredentials || []).map(c => Object.assign({}, c, { id: _b64uToBuf(c.id) })),
+    });
+    const cred = await navigator.credentials.create({ publicKey: pk });
+    if (!cred) throw new Error('Registration canceled');
+    const ver = await api('/api/auth/webauthn/register/verify', {
+      method: 'POST',
+      body: JSON.stringify({
+        challengeId: optRes.challengeId,
+        label,
+        credential: {
+          id: cred.id,
+          rawId: _bufToB64u(cred.rawId),
+          type: cred.type,
+          response: {
+            clientDataJSON: _bufToB64u(cred.response.clientDataJSON),
+            attestationObject: _bufToB64u(cred.response.attestationObject),
+          }
+        }
+      })
+    });
+    if (ver && ver.success) {
+      if (labelInp) labelInp.value = '';
+      toast('Passkey registered', 'success');
+      refreshPasskeys();
+    } else {
+      toast((ver && ver.error) || 'Passkey registration failed', 'error');
+    }
+  } catch (e) {
+    toast((e && e.name === 'NotAllowedError') ? 'Passkey registration canceled' : (e && e.message) || 'Passkey registration failed', 'error');
+  } finally {
+    if (btn) setBtnBusy(btn, false);
+  }
+}
+
+async function deletePasskey(id) {
+  if (!id) return;
+  const ok = await confirmDialog({ title: 'Remove passkey?', message: 'This passkey will no longer be able to unlock WebTun.', okText: 'Remove', danger: true });
+  if (!ok) return;
+  const r = await api(`/api/auth/webauthn/credentials/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  if (r && r.success) {
+    toast('Passkey removed', 'info');
+    refreshPasskeys();
+  } else {
+    toast((r && r.error) || 'Failed to remove passkey', 'error');
+  }
+}
+
+// ── Multi-User RBAC (F-06) ──
+async function refreshUsers() {
+  const list = document.getElementById('users-list');
+  const sec = document.getElementById('users-section');
+  if (!list || !window._appUnlocked) return;
+  if (window._sessionRole && window._sessionRole !== 'admin') {
+    if (sec) sec.hidden = true;
+    return;
+  }
+  if (sec) sec.hidden = false;
+  try {
+    const r = await api('/api/auth/users');
+    if (!r || r.error) {
+      setListMessage(list, (r && r.error) || 'Users unavailable');
+      return;
+    }
+    const users = Array.isArray(r.users) ? r.users : [];
+    list.innerHTML = '';
+    if (!users.length) {
+      setListMessage(list, 'Single-PIN mode active. Create an admin user to enable multi-user RBAC.');
+      return;
+    }
+    for (const u of users) {
+      const row = document.createElement('div');
+      row.className = 'settings-session';
+      const info = document.createElement('div');
+      info.className = 'settings-session-info';
+      const title = document.createElement('div');
+      title.className = 'settings-session-title';
+      title.textContent = `${u.username}`;
+      const meta = document.createElement('div');
+      meta.className = 'settings-session-meta';
+      meta.textContent = `Role: ${u.role}${u.createdAt ? ' · Added ' + new Date(u.createdAt).toLocaleDateString() : ''}`;
+      info.append(title, meta);
+
+      const controls = document.createElement('div');
+      controls.style.cssText = 'display:flex;gap:6px;align-items:center';
+      const sel = document.createElement('select');
+      sel.className = 'input';
+      sel.style.cssText = 'width:auto;height:26px;font-size:11px;padding:0 6px';
+      sel.dataset.changeAction = 'update-user-role';
+      sel.dataset.userId = u.id;
+      for (const role of ['admin', 'operator', 'viewer']) {
+        const opt = document.createElement('option');
+        opt.value = role;
+        opt.textContent = role;
+        if (u.role === role) opt.selected = true;
+        sel.appendChild(opt);
+      }
+      const del = document.createElement('button');
+      del.className = 'btn btn-ghost sm';
+      del.textContent = 'Remove';
+      del.dataset.action = 'delete-user';
+      del.dataset.userId = u.id;
+      del.dataset.username = u.username;
+      controls.append(sel, del);
+      row.append(info, controls);
+      list.appendChild(row);
+    }
+  } catch {
+    setListMessage(list, 'Could not load users.');
+  }
+}
+
+async function createUser() {
+  const userEl = document.getElementById('new-user-name');
+  const passEl = document.getElementById('new-user-pass');
+  const roleEl = document.getElementById('new-user-role');
+  const btn = document.getElementById('new-user-btn');
+  const username = (userEl?.value || '').trim();
+  const password = passEl?.value || '';
+  const role = roleEl?.value || 'operator';
+  clearFieldError('users-field-error');
+  if (!username || !password) { showFieldError('users-field-error', 'Username and password are required'); return; }
+  if (btn) setBtnBusy(btn, true);
+  try {
+    const r = await api('/api/auth/users', {
+      method: 'POST',
+      body: JSON.stringify({ username, password, role })
+    });
+    if (r && r.success) {
+      if (userEl) userEl.value = '';
+      if (passEl) passEl.value = '';
+      toast(`User "${username}" created (${role})`, 'success');
+      refreshUsers();
+    } else {
+      showFieldError('users-field-error', (r && r.error) || 'Could not create user');
+    }
+  } finally {
+    if (btn) setBtnBusy(btn, false);
+  }
+}
+
+async function updateUserRole(id, role) {
+  if (!id || !role) return;
+  const r = await api(`/api/auth/users/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ role })
+  });
+  if (r && r.success) {
+    toast('User role updated', 'success');
+    refreshUsers();
+  } else {
+    toast((r && r.error) || 'Failed to update role', 'error');
+    refreshUsers();
+  }
+}
+
+async function deleteUser(id, username) {
+  if (!id) return;
+  const ok = await confirmDialog({ title: 'Delete user?', message: `Remove user "${username || id}" and revoke their active sessions?`, okText: 'Delete', danger: true });
+  if (!ok) return;
+  const r = await api(`/api/auth/users/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  if (r && r.success) {
+    toast('User removed', 'info');
+    refreshUsers();
+  } else {
+    toast((r && r.error) || 'Failed to remove user', 'error');
   }
 }
 
@@ -959,6 +1335,13 @@ uiActions.register("click", {
   "revoke-safe-device": function () { return revokeTrustedBrowser(this.dataset.deviceId); },
   "create-tunnel": function (event) { return createTunnel(); },
   "copy-text-ssh-once-cmd": function (event) { return copyText(document.getElementById('ssh-once-cmd').textContent); },
+  "login-with-passkey": function () { return loginWithPasskey(); },
+  "register-passkey": function () { return registerPasskey(); },
+  "refresh-passkeys": function () { return refreshPasskeys(); },
+  "delete-passkey": function () { return deletePasskey(this.dataset.credId); },
+  "create-user": function () { return createUser(); },
+  "refresh-users": function () { return refreshUsers(); },
+  "delete-user": function () { return deleteUser(this.dataset.userId, this.dataset.username); },
 });
 uiActions.register("keydown", {
   "create-tunnel": function (event) { if(event.key==='Enter'){event.preventDefault();return createTunnel();} },
@@ -967,5 +1350,10 @@ uiActions.register("keydown", {
 uiActions.register("input", {
   "filter-audit-log": function () { return filterAuditLog(); },
 });
-uiActions.register('change', { 'sync-billing-seats': function () { return syncBillingSeats(); } });
+uiActions.register('change', {
+  'sync-billing-seats': function () { return syncBillingSeats(); },
+  'toggle-tunnel-mode': function () { return toggleTunnelMode(); },
+  'filter-audit-role': function () { return filterAuditLog(); },
+  'update-user-role': function () { return updateUserRole(this.dataset.userId, this.value); },
+});
 

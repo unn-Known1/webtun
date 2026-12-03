@@ -282,7 +282,7 @@ document.querySelectorAll('.overlay').forEach(o => {
   o.addEventListener('click', e => {
     if (e.target !== o) return;
     if (o.id === 'sys-overlay') { closeSystemStats(); return; }
-    if (o.id === 'finder-overlay') { clearTimeout(finderTimer); }
+    if (o.id === 'finder-overlay') { if (typeof cancelPaletteSearch === 'function') cancelPaletteSearch(); }
     if (o.id === 'confirm-overlay') return; // dismiss handled by confirmDialog only
     closeOverlay(o.id);
   });
@@ -1085,8 +1085,7 @@ function showPinScreen() {
   clearInterval(_termSessionsPollTimer); _termSessionsPollTimer = null;
   _sysStatsFetch = { at: 0, promise: null };
   ++_gitReq;
-  clearTimeout(finderTimer);
-  finderAbort?.abort();
+  if (typeof cancelPaletteSearch === 'function') cancelPaletteSearch();
   document.querySelectorAll('.overlay.open').forEach(o => closeOverlay(o.id));
   closeAllDrawers();
   if (document.getElementById('cmd-lib-panel')?.classList.contains('open')) toggleCmdLib();

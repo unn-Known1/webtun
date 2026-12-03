@@ -74,7 +74,15 @@ jobs:
 
   build-windows:
     needs: verify
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+          - arch: arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     if: contains(inputs.platforms, 'windows') || github.event_name != 'workflow_dispatch' || inputs.platforms == ''
     steps:
@@ -89,32 +97,32 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/AppData/Local/electron/Cache
-          key: electron-win-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
-          restore-keys: electron-win-${{ runner.arch }}-
+          key: electron-win-${{ matrix.arch }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: electron-win-${{ matrix.arch }}-
 
       - name: Cache electron-builder binaries
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ runner.temp }}\electron-builder\Cache
-          key: electron-builder-win-${{ hashFiles('package-lock.json') }}
-          restore-keys: electron-builder-win-
+          key: electron-builder-win-${{ matrix.arch }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: electron-builder-win-${{ matrix.arch }}-
 
       - run: npm ci
 
       - name: Rebuild native modules for Electron ABI
-        run: npm run rebuild:electron
+        run: npm run rebuild:electron -- --arch=${{ matrix.arch }}
 
       - name: Assert unpacked native binding present
         shell: pwsh
         run: |
           if (-not (Test-Path node_modules/node-pty/build/Release/pty.node)) { throw 'pty.node missing after rebuild' }
 
-      - name: Build Windows
+      - name: Build Windows (${{ matrix.arch }})
         shell: pwsh
         run: |
           $env:ELECTRON_BUILDER_CACHE = "${{ runner.temp }}\electron-builder\Cache"
           for ($i=1; $i -le 5; $i++) {
-            npx electron-builder --win --publish never
+            npx electron-builder --win --${{ matrix.arch }} --publish never
             if ($LASTEXITCODE -eq 0) { exit 0 }
             Write-Host "Attempt $i failed, waiting 15s..."
             Start-Sleep -Seconds 15
@@ -131,12 +139,14 @@ jobs:
 
       # Independent of the in-build afterPack enforcer: stage once more and
       # run the integrity gate + tree manifest over the Windows output.
-      - name: Stage + gate Windows bundle
+      - name: Stage + gate Windows bundle (${{ matrix.arch }})
         shell: pwsh
         run: |
-          npx electron-builder --win --dir --publish never
-          node scripts/ci-gate.js dist/win-unpacked --manifest-out dist/packed-tree-manifest-windows.json
+          npx electron-builder --win --${{ matrix.arch }} --dir --publish never
+          $staged = if (Test-Path "dist/win-${{ matrix.arch }}-unpacked") { "dist/win-${{ matrix.arch }}-unpacked" } else { "dist/win-unpacked" }
+          node scripts/ci-gate.js $staged --manifest-out dist/packed-tree-manifest-windows-${{ matrix.arch }}.json
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (Test-Path dist/latest.yml) { Move-Item -Force dist/latest.yml dist/latest-${{ matrix.arch }}.yml }
 
       - name: Size budget (fail on unexpected bloat)
         shell: pwsh
@@ -151,18 +161,26 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: success()
         with:
-          name: webtun-windows
+          name: webtun-windows-${{ matrix.arch }}
           path: |
             dist/*.exe
             dist/*.blockmap
-            dist/latest.yml
-            dist/packed-tree-manifest-windows.json
+            dist/latest-${{ matrix.arch }}.yml
+            dist/packed-tree-manifest-windows-${{ matrix.arch }}.json
           if-no-files-found: error
           retention-days: 30
 
   build-linux:
     needs: verify
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     if: contains(inputs.platforms, 'linux') || github.event_name != 'workflow_dispatch' || inputs.platforms == ''
     steps:
@@ -182,21 +200,21 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/electron
-          key: electron-linux-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
-          restore-keys: electron-linux-${{ runner.arch }}-
+          key: electron-linux-${{ matrix.arch }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: electron-linux-${{ matrix.arch }}-
 
       - run: npm ci
 
       - name: Rebuild native modules for Electron ABI
-        run: npm run rebuild:electron
+        run: npm run rebuild:electron -- --arch=${{ matrix.arch }}
 
       - name: Assert unpacked native binding present
         run: test -f node_modules/node-pty/build/Release/pty.node
 
-      - name: Build Linux
+      - name: Build Linux (${{ matrix.arch }})
         run: |
           for i in 1 2 3 4 5; do
-            npx electron-builder --linux --publish never && exit 0
+            npx electron-builder --linux --${{ matrix.arch }} --publish never && exit 0
             echo "Attempt $i failed, waiting 15s..."
             sleep 15
           done
@@ -206,10 +224,14 @@ jobs:
 
       # Independent of the in-build afterPack enforcer: stage once more and
       # run the integrity gate + tree manifest over the Linux output.
-      - name: Stage + gate Linux bundle
+      - name: Stage + gate Linux bundle (${{ matrix.arch }})
         run: |
-          npx electron-builder --linux --dir --publish never
-          node scripts/ci-gate.js dist/linux-unpacked --manifest-out dist/packed-tree-manifest-linux.json
+          npx electron-builder --linux --${{ matrix.arch }} --dir --publish never
+          STAGED=""; for d in "dist/linux-${{ matrix.arch }}-unpacked" dist/linux-unpacked; do if [ -d "$d" ]; then STAGED="$d"; break; fi; done
+          [ -n "$STAGED" ] || { echo "no linux stage dir under dist/"; exit 1; }
+          node scripts/ci-gate.js "$STAGED" --manifest-out "dist/packed-tree-manifest-linux-${{ matrix.arch }}.json"
+          if [ -f dist/latest-linux.yml ]; then mv dist/latest-linux.yml "dist/latest-linux-${{ matrix.arch }}.yml"; fi
+          if [ -f "dist/latest-linux-${{ matrix.arch }}.yml" ]; then true; fi
 
       - name: Size budget (fail on unexpected bloat)
         run: |
@@ -226,18 +248,26 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: success()
         with:
-          name: webtun-linux
+          name: webtun-linux-${{ matrix.arch }}
           path: |
             dist/*.AppImage
             dist/*.deb
-            dist/latest-linux.yml
-            dist/packed-tree-manifest-linux.json
+            dist/latest-linux-${{ matrix.arch }}.yml
+            dist/packed-tree-manifest-linux-${{ matrix.arch }}.json
           if-no-files-found: error
           retention-days: 30
 
   build-mac:
     needs: verify
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-14
+          - arch: x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     if: contains(inputs.platforms, 'mac') || github.event_name != 'workflow_dispatch' || inputs.platforms == ''
     steps:
@@ -252,39 +282,45 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/Library/Caches/electron
-          key: electron-mac-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
-          restore-keys: electron-mac-${{ runner.arch }}-
+          key: electron-mac-${{ matrix.arch }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: electron-mac-${{ matrix.arch }}-
 
       - run: npm ci
 
       - name: Rebuild native modules for Electron ABI
-        run: npm run rebuild:electron
+        run: npm run rebuild:electron -- --arch=${{ matrix.arch }}
 
       - name: Assert unpacked native binding present
         run: test -f node_modules/node-pty/build/Release/pty.node
 
-      - name: Build macOS
+      - name: Build macOS (${{ matrix.arch }})
         run: |
           for i in 1 2 3 4 5; do
-            npx electron-builder --mac --publish never && exit 0
+            npx electron-builder --mac --${{ matrix.arch }} --publish never && exit 0
             echo "Attempt $i failed, waiting 15s..."
             sleep 15
           done
           exit 1
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Optional Apple Developer ID signing + notarization.
+          # Absent/empty = unsigned ad-hoc build (Gatekeeper bypass still documented).
+          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
 
       # Independent of the in-build afterPack enforcer: stage once more and
       # run the integrity gate + tree manifest over the macOS output.
       # (No headless boot smoke on macOS runners — integrity gate only.)
-      # NOTE: --dir output is arch-suffixed (dist/mac-arm64 on Apple Silicon,
-      # dist/mac-x64 on Intel, dist/mac otherwise) — resolve it dynamically.
-      - name: Stage + gate macOS bundle
+      - name: Stage + gate macOS bundle (${{ matrix.arch }})
         run: |
-          npx electron-builder --mac --dir --publish never
-          STAGED=""; for d in dist/mac-arm64 dist/mac-x64 dist/mac; do if [ -d "$d" ]; then STAGED="$d"; fi; done
+          npx electron-builder --mac --${{ matrix.arch }} --dir --publish never
+          STAGED=""; for d in "dist/mac-${{ matrix.arch }}" dist/mac-arm64 dist/mac-x64 dist/mac; do if [ -d "$d" ]; then STAGED="$d"; break; fi; done
           [ -n "$STAGED" ] || { echo "no mac stage dir under dist/"; exit 1; }
-          node scripts/ci-gate.js "$STAGED" --manifest-out dist/packed-tree-manifest-mac.json
+          node scripts/ci-gate.js "$STAGED" --manifest-out "dist/packed-tree-manifest-mac-${{ matrix.arch }}.json"
+          if [ -f dist/latest-mac.yml ]; then mv dist/latest-mac.yml "dist/latest-mac-${{ matrix.arch }}.yml"; fi
 
       - name: Size budget (fail on unexpected bloat)
         run: |
@@ -301,19 +337,67 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: success()
         with:
-          name: webtun-mac
+          name: webtun-mac-${{ matrix.arch }}
           path: |
             dist/*.dmg
             dist/*.zip
             dist/*.blockmap
-            dist/latest-mac.yml
-            dist/packed-tree-manifest-mac.json
+            dist/latest-mac-${{ matrix.arch }}.yml
+            dist/packed-tree-manifest-mac-${{ matrix.arch }}.json
           if-no-files-found: error
           retention-days: 30
 
+  # Multi-arch Docker image (linux/amd64 + linux/arm64) published to GHCR on tags.
+  docker:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+
+      - name: Build (and push on tag) multi-arch image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: ${{ startsWith(github.ref, 'refs/tags/') }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
   # Boot smoke tests on the real installable artifacts (not the staged dir):
   # install → launch → poll the auth/required endpoint. macOS has no headless
-  # boot smoke (integrity gate covers it); Windows/Linux boot headless.
+  # boot smoke (integrity gate covers it); Windows/Linux boot headless on x64.
   smoke-linux:
     needs: build-linux
     runs-on: ubuntu-latest
@@ -322,13 +406,13 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: webtun-linux
+          name: webtun-linux-x64
           path: artifacts
 
       - name: Install deb on clean runner
         run: |
           sudo apt-get update
-          sudo apt-get install -y ./artifacts/webtun_*.deb xvfb
+          sudo apt-get install -y ./artifacts/*.deb xvfb
 
       - name: Boot installed app + probe API
         run: |
@@ -352,7 +436,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: webtun-windows
+          name: webtun-windows-x64
           path: artifacts
 
       - name: Boot portable app + probe API
@@ -374,7 +458,7 @@ jobs:
           } finally { try { Stop-Process -Id $proc.Id -Force } catch {} }
 
   release:
-    needs: [build-windows, build-linux, build-mac, smoke-linux, smoke-windows]
+    needs: [build-windows, build-linux, build-mac, smoke-linux, smoke-windows, docker]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -402,9 +486,16 @@ jobs:
           pattern: webtun-*
           merge-multiple: true
 
+      - name: Merge per-architecture updater manifests
+        run: |
+          node scripts/merge-updater-yml.js latest.yml latest-x64.yml latest-arm64.yml
+          node scripts/merge-updater-yml.js latest-linux.yml latest-linux-x64.yml latest-linux-arm64.yml
+          node scripts/merge-updater-yml.js latest-mac.yml latest-mac-x64.yml latest-mac-arm64.yml
+          rm -f latest-x64.yml latest-arm64.yml latest-linux-x64.yml latest-linux-arm64.yml latest-mac-x64.yml latest-mac-arm64.yml
+
       - name: Checksums for every asset
         run: |
-          sha256sum *.exe *.AppImage *.deb *.dmg *.zip *.blockmap latest.yml latest-*.yml > SHA256SUMS.txt
+          sha256sum *.exe *.AppImage *.deb *.dmg *.zip *.blockmap latest.yml latest-linux.yml latest-mac.yml > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Attest the checksums file (covers all assets by hash)
@@ -423,7 +514,8 @@ jobs:
             *.zip
             *.blockmap
             latest.yml
-            latest-*.yml
+            latest-linux.yml
+            latest-mac.yml
             SHA256SUMS.txt
             *.spdx.json
           fail_on_unmatched_files: true

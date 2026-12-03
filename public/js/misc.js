@@ -153,128 +153,7 @@ let _bmHoverTimer = null;
   bmList.addEventListener('mouseleave', maybePeekClose);
 })();
 
-// ═══════════════════════════════════════════════════════
-// FUZZY FINDER (Ctrl+P)
-// ═══════════════════════════════════════════════════════
-let finderTimer = null;
-let finderIdx = -1;
-let finderAbort = null;
-
-function openFinder() {
-  document.getElementById('finder-input').value = '';
-  document.getElementById('finder-results').innerHTML = '';
-  document.getElementById('finder-empty').textContent = 'Start typing to search files';
-  finderIdx = -1;
-  openOverlay('finder-overlay');
-  setTimeout(() => document.getElementById('finder-input').focus(), 100);
-}
-
-function doFinderSearch() {
-  clearTimeout(finderTimer);
-  if (finderAbort) { finderAbort.abort(); finderAbort = null; }
-  const q = document.getElementById('finder-input').value.trim();
-  const results = document.getElementById('finder-results');
-  const empty = document.getElementById('finder-empty');
-  if (q.length < 2) { results.innerHTML = ''; empty.textContent = 'Type at least 2 characters'; return; }
-  empty.textContent = 'Searching…';
-  finderTimer = setTimeout(async () => {
-    finderAbort = new AbortController();
-    let data;
-    try {
-      data = await api(`/api/search?q=${encodeURIComponent(q)}&path=${encodeURIComponent(currentPath)}`, { signal: finderAbort.signal });
-    } catch (err) {
-      // api() rethrows DOMException('AbortError') for a superseded search
-      // (normal while typing). Without this the rejection was unhandled and
-      // finderAbort was never cleared.
-      if (err && (err.name === 'AbortError' || err.aborted)) { finderAbort = null; return; }
-      empty.textContent = 'Search failed';
-      return;
-    }
-    if (finderAbort?.signal.aborted) return;
-    finderAbort = null;
-    results.innerHTML = '';
-    const qLower = q.toLowerCase();
-    const isSessionMatch = 'terminal sessions'.includes(qLower) || 'sessions'.includes(qLower) || 'terminals'.includes(qLower) || 'background'.includes(qLower);
-    const isPortMatch = 'listening ports'.includes(qLower) || 'ports'.includes(qLower) || 'servers'.includes(qLower) || 'preview'.includes(qLower);
-    
-    if (isSessionMatch) {
-      const sessItem = document.createElement('div');
-      sessItem.className = 'finder-item';
-      sessItem.style.background = 'var(--bg3)';
-      sessItem.innerHTML = `
-        <span class="fi-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg></span>
-        <span class="fi-name" style="font-weight:600;color:var(--accent)">Terminal Sessions</span>
-        <span class="fi-dir">List and connect to running terminal sessions (Alt+S)</span>
-      `;
-      sessItem.addEventListener('click', () => {
-        closeOverlay('finder-overlay');
-        openTerminalSessionsModal();
-      });
-      results.appendChild(sessItem);
-    }
-
-    if (isPortMatch) {
-      const portItem = document.createElement('div');
-      portItem.className = 'finder-item';
-      portItem.style.background = 'var(--bg3)';
-      portItem.innerHTML = `
-        <span class="fi-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1 4-10z"/></svg></span>
-        <span class="fi-name" style="font-weight:600;color:var(--cyan)">Listening Ports &amp; Servers</span>
-        <span class="fi-dir">Inspect local listening web servers &amp; open preview tabs</span>
-      `;
-      portItem.addEventListener('click', () => {
-        closeOverlay('finder-overlay');
-        openPortsModal();
-      });
-      results.appendChild(portItem);
-    }
-
-    if ((!data.results || data.results.length === 0) && !isSessionMatch && !isPortMatch) { empty.textContent = 'No results found'; return; }
-    empty.textContent = '';
-    finderIdx = -1;
-    data.results.forEach((r, i) => {
-      const div = document.createElement('div');
-      div.className = 'finder-item';
-      div.dataset.idx = i;
-      const fiIcon = document.createElement('span');
-      fiIcon.className = 'fi-icon';
-      fiIcon.innerHTML = r.isDir ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>' : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>';
-      div.appendChild(fiIcon);
-      const fiName = document.createElement('span');
-      fiName.className = 'fi-name';
-      fiName.textContent = r.name;
-      div.appendChild(fiName);
-      const fiDir = document.createElement('span');
-      fiDir.className = 'fi-dir';
-      fiDir.textContent = r.dir;
-      div.appendChild(fiDir);
-      div.addEventListener('click', () => {
-        closeOverlay('finder-overlay');
-        if (r.isDir) loadFiles(r.path);
-        else openFileEditor(r.path);
-      });
-      div.addEventListener('mouseenter', () => { document.querySelectorAll('.finder-item.selected').forEach(el => el.classList.remove('selected')); div.classList.add('selected'); finderIdx = [...results.querySelectorAll('.finder-item')].indexOf(div); });
-      results.appendChild(div);
-    });
-    // Show the count and pre-select the first hit so Enter/click-through works
-    // without a preliminary arrow-key or hover, and the match is in view.
-    const allItems = results.querySelectorAll('.finder-item');
-    if (allItems.length) {
-      empty.textContent = allItems.length + ' result' + (allItems.length === 1 ? '' : 's');
-      finderIdx = 0;
-      allItems[0].classList.add('selected');
-      allItems[0].scrollIntoView({ block: 'nearest' });
-    }
-  }, 200);
-}
-
-function finderKeydown(e) {
-  const items = document.querySelectorAll('.finder-item');
-  if (e.key === 'ArrowDown') { e.preventDefault(); if (finderIdx < items.length - 1) { finderIdx++; items.forEach((el,i) => el.classList.toggle('selected', i === finderIdx)); if (items[finderIdx]) items[finderIdx].scrollIntoView({ block: 'nearest' }); } }
-  if (e.key === 'ArrowUp') { e.preventDefault(); if (finderIdx > 0) { finderIdx--; items.forEach((el,i) => el.classList.toggle('selected', i === finderIdx)); if (items[finderIdx]) items[finderIdx].scrollIntoView({ block: 'nearest' }); } }
-  if (e.key === 'Enter' && finderIdx >= 0 && items[finderIdx]) { e.preventDefault(); items[finderIdx].click(); }
-  if (e.key === 'Escape') closeOverlay('finder-overlay');
-}
+// Fuzzy finder / unified command palette moved to public/js/palette.js (F-03).
 
 // ═══════════════════════════════════════════════════════
 // COMMAND LIBRARY
@@ -1963,7 +1842,6 @@ window.addEventListener('beforeunload', e => {
 // Declarative controls owned by this feature.
 uiActions.register("click", {
   "open-system-stats": function (event) { return openSystemStats(); },
-  "open-finder": function (event) { return openFinder(); },
   "toggle-bookmarks": function (event) { return toggleBookmarks(); },
   "bookmark-current-dir": function (event) { return bookmarkCurrentDir(); },
   "toggle-cmd-lib": function (event) { return toggleCmdLib(); },
@@ -1993,7 +1871,6 @@ uiActions.register("click", {
 uiActions.register("keydown", {
   "toggle-bookmarks": function (event) { if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleBookmarks();}; },
   "save-custom-cmd-from-form": function (event) { if(event.key==='Enter')saveCustomCmdFromForm(); },
-  "finder-keydown": function (event) { return finderKeydown(event); },
 });
 uiActions.register("change", {
   "import-cmd-lib-file": function (event) { return importCmdLibFile(event); },
@@ -2001,6 +1878,5 @@ uiActions.register("change", {
 });
 uiActions.register("input", {
   "on-cmd-search-input": function (event) { return onCmdSearchInput(); },
-  "do-finder-search": function (event) { return doFinderSearch(); },
   "filter-sys-processes": function (event) { return filterSysProcesses(); },
 });

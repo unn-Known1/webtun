@@ -1,11 +1,11 @@
 # WebTun — System Architecture & System Design Principles
 
-**Code baseline**: v2.3.3 with the current working-tree improvements
+**Code baseline**: v2.4.4
 
 **Author / Maintainer**: Gaurang Patel ([unn-Known1](https://github.com/unn-Known1))  
 **Target Environment**: Node.js ≥ 18.0.0, Linux / macOS / Windows, Web Browsers (PWA), Electron Desktop Application  
 **Primary Repository**: `github.com/unn-Known1/webtun`  
-**Last updated**: October 7, 2026
+**Last updated**: December 2, 2026
 
 ---
 
@@ -27,7 +27,7 @@ The development of WebTun is governed by twelve core architectural principles fo
 
 ### Principle 1: Zero External Bundling & Platform Native Delivery
 - **No Build Steps for Frontend**: Frontend code (`public/js/*.js`, `public/css/styles.css`) is served directly as vanilla JavaScript modules and CSS.
-- **CDN Efficiency with SRI**: Heavy external libraries (CodeMirror 5, xterm.js addons, Marked, DOMPurify) are loaded asynchronously via CDN (`cdn.jsdelivr.net`) with strict Subresource Integrity (SRI) hashes and `defer` attributes.
+- **Local Vendoring + Deferred CDN**: Core runtime libraries (`xterm.js` + addons, `Marked`, `DOMPurify`) are vendored locally in `public/vendor/` for offline and tunnel reliability. Optional heavy libraries (CodeMirror 5 modes and document viewers) load asynchronously via CDN (`cdn.jsdelivr.net`) with `defer` attributes.
 - **Graceful Fallbacks**: Component initializers (such as `ensureCodeMirrorLoaded()`) check for script readiness and gracefully fallback to native standard `<textarea>` elements or canvas renderers if CDN assets fail to load offline.
 
 ### Principle 2: Defense-in-Depth Security & Zero-Trust Verification
@@ -58,7 +58,7 @@ The development of WebTun is governed by twelve core architectural principles fo
 - **Zero-Pill Discipline & Desktop Alignment**: UI elements prefer rectangular rounded surfaces with crisp borders. Mobile viewports mirror desktop layout tabs (`inset 0 2px 0 var(--accent)`) rather than transforming into pill-like tags.
 
 ### Principle 7: High-Contrast & Theme Cohesion
-- **WCAG-AA Accessibility**: All 6 built-in themes (`tokyonight`, `dark`, `dracula`, `nord`, `light`, `paper`) enforce explicit `color-scheme` metadata and pass WCAG-AA contrast ratios for foreground tokens (`--fg1`, `--fg2`, `--fg3`).
+- **WCAG-AA Accessibility**: All 9 built-in themes (`tokyonight`, `oled`, `light`, `catppuccin-latte`, `nord-light`, `solarized`, `gruvbox`, `dracula`, `monokai`, plus `system`) enforce explicit `color-scheme` metadata and pass WCAG-AA contrast ratios for foreground tokens (`--fg1`, `--fg2`, `--fg3`).
 - **Theme-Init Instant Injection**: `public/js/theme-init.js` runs as the first script in `<body>` to parse `localStorage` and set CSS variables prior to DOM painting, avoiding flash-of-unstyled-theme (FOUT).
 
 ### Principle 8: Non-Blocking Real-time Monitoring & Client Memoization
@@ -350,7 +350,7 @@ WebTun uses a flexible 3-tier workspace tab model:
 
 ### 7.2 PWA & Service Worker Caching
 - **Service Worker (`public/sw.js`)**:
-  - Cache Namespace: `webtun-v40`.
+  - Cache Namespace: versioned `webtun-v*` (defined in `public/sw.js`).
   - Precaches essential core assets: `/`, `/index.html`, `/css/styles.css`, `/js/*.js` (including actions, editor buffers, and connection policy), `/js/theme-init.js`, `/docs.html`, `/manifest.json`, `/commands.js`, `/favicon.png`, `/icon.svg`, `/icon-192.png`, `/icon-512.png`.
   - Non-Intrusive Updates: When a new service worker is detected, `registerSW()` displays a non-blocking toast notification offering `skipWaiting` installation without forcefully refreshing active live terminal connections.
 

@@ -1,0 +1,30 @@
+# WebTun Docker Compose example (F-10)
+# Copy to docker-compose.yml and set PIN (and optional CLOUDFLARE_TUNNEL_TOKEN).
+services:
+  webtun:
+    image: ghcr.io/unn-known1/webtun:latest
+    # Or build locally:
+    # build: .
+    container_name: webtun
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      PORT: "3000"
+      HOST: "0.0.0.0"
+      PIN: "${PIN:-change-me-strong-pin}"
+      TRUST_PROXY: "${TRUST_PROXY:-false}"
+      ALLOWED_ORIGINS: "${ALLOWED_ORIGINS:-}"
+      # Optional: auto-connect a persistent Named Cloudflare Tunnel on boot
+      # CLOUDFLARE_TUNNEL_TOKEN: "${CLOUDFLARE_TUNNEL_TOKEN:-}"
+      # CLOUDFLARE_TUNNEL_HOSTNAME: "${CLOUDFLARE_TUNNEL_HOSTNAME:-}"
+      WEBTUN_DATA_DIR: "/config"
+      WORKSPACE_ROOT: "/workspace"
+    volumes:
+      - webtun_config:/config
+      - ./workspace:/workspace
+      # Optional: mount Docker socket for the Services & Containers panel (F-02)
+      # - /var/run/docker.sock:/var/run/docker.sock
+
+volumes:
+  webtun_config:

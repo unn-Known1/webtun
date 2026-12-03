@@ -215,6 +215,7 @@ function renderLaunchpad() {
     places.appendChild(b);
   }
   renderLpSessions();
+  try { if (typeof renderLpHosts === 'function') renderLpHosts(); } catch {}
   renderLpToday();
   wireLpKeys();
 }

@@ -1040,7 +1040,7 @@ function newTab(title, sessionId, dir, opts = {}) {
   }
   const id = ++tabCounter;
   const sid = sessionId || uuid();
-  const tab = { id, type: 'term', sessionId: sid, title: title || `Term ${nextTermNumber()}`, term: null, fitAddon: null, ws: null, el: null, wrapper: null, closed: false, dataDisposable: null, resizeDisposable: null, resizeObserver: null, cwd: dir || currentPath, color: (opts && opts.color) || '', pinned: !!(opts && opts.pinned) };
+  const tab = { id, type: 'term', sessionId: sid, title: title || `Term ${nextTermNumber()}`, term: null, fitAddon: null, ws: null, el: null, wrapper: null, closed: false, dataDisposable: null, resizeDisposable: null, resizeObserver: null, cwd: dir || currentPath, color: (opts && opts.color) || '', pinned: !!(opts && opts.pinned), execTicket: (opts && opts.execTicket) || '' };
   // Run the gap repair on restored sessions too: when a reattached tmux pane
   // was left with blank rows above the prompt, the pane keeps them and the
   // normal screen path never gets a "fresh" prompt to fix. The check bails
@@ -1738,10 +1738,57 @@ function scheduleRefitTiles() {
 // Enhancement: column picker (Auto / 1 / 2 / 3 / 4). `auto-fit` is unpredictable
 // with 3-5 tabs, so let the user pin the column count. Persisted in storage.
 let tilesCols = 0;
+let tilesLayout = 'grid'; // 'grid' | 'columns' | 'rows' | 'main-side'
+const TILES_LAYOUTS = ['grid', 'columns', 'rows', 'main-side'];
 try {
   const _savedCols = parseInt((typeof safeStorage !== 'undefined' && safeStorage.getItem('wt-tiles-cols')) || '0', 10);
   if (_savedCols >= 0 && _savedCols <= 4) tilesCols = _savedCols;
+  const _savedMode = JSON.parse((typeof safeStorage !== 'undefined' && safeStorage.getItem('wt-tiles-mode')) || 'null');
+  if (_savedMode && TILES_LAYOUTS.includes(_savedMode.layout)) tilesLayout = _savedMode.layout;
 } catch {}
+function applyTilesLayout() {
+  try {
+    const termWrap = document.getElementById('terminals');
+    if (!termWrap) return;
+    if (tilesMode) termWrap.setAttribute('data-tiles-layout', tilesLayout);
+    else termWrap.removeAttribute('data-tiles-layout');
+    updateTilesLayoutLabel();
+  } catch {}
+}
+function setTilesLayout(layout) {
+  if (!TILES_LAYOUTS.includes(layout)) return;
+  tilesLayout = layout;
+  try { applyTilesLayout(); } catch {}
+  try { applyTilesColumns(); } catch {}
+  try { persistTilesState(); } catch {}
+  try { if (tilesMode) scheduleRefitTiles(); } catch {}
+}
+function cycleTilesLayout() {
+  const next = TILES_LAYOUTS[(TILES_LAYOUTS.indexOf(tilesLayout) + 1) % TILES_LAYOUTS.length];
+  setTilesLayout(next);
+  const labels = { grid: 'Grid', columns: 'Columns', rows: 'Rows', 'main-side': 'Main + Side' };
+  try { toast('Tile layout: ' + (labels[next] || next), 'info'); } catch {}
+}
+function updateTilesLayoutLabel() {
+  const labels = { grid: 'Grid', columns: 'Columns', rows: 'Rows', 'main-side': 'Main + Side' };
+  try {
+    document.querySelectorAll('[data-tiles-layout-label]').forEach(el => {
+      el.textContent = 'Layout: ' + (labels[tilesLayout] || tilesLayout);
+    });
+  } catch {}
+}
+function syncTileActiveStates() {
+  try {
+    tabs.forEach(t => {
+      if (!t || !t.wrapper) return;
+      const isAct = t.id === activeTabId;
+      t.wrapper.classList.toggle('tile-active', !!tilesMode && isAct);
+      t.wrapper.classList.toggle('tile-inactive', !!tilesMode && !isAct);
+      const nameEl = t.wrapper.querySelector('.tth-name');
+      if (nameEl) nameEl.setAttribute('tabindex', isAct ? '0' : '-1');
+    });
+  } catch {}
+}
 function applyTilesColumns() {
   try {
     const termWrap = document.getElementById('terminals');
@@ -1749,7 +1796,7 @@ function applyTilesColumns() {
     // Narrow screens force a single readable column (G8): an explicit desktop
     // column choice must not squeeze a phone grid.
     const narrow = window.innerWidth <= 560;
-    if (!tilesMode || !tilesCols || narrow) termWrap.style.gridTemplateColumns = '';
+    if (!tilesMode || !tilesCols || narrow || tilesLayout !== 'grid') termWrap.style.gridTemplateColumns = '';
     else termWrap.style.gridTemplateColumns = `repeat(${tilesCols}, minmax(0, 1fr))`;
   } catch {}
 }
@@ -1778,7 +1825,7 @@ function persistTilesState() {
     if (!tilesMode) { safeStorage.removeItem('wt-tiles-mode'); return; }
     const zoomed = document.querySelector('#terminals .term-wrapper.tile-zoomed');
     safeStorage.setItem('wt-tiles-mode', JSON.stringify({
-      on: true, cols: tilesCols,
+      on: true, cols: tilesCols, layout: tilesLayout,
       zoomId: zoomed ? zoomed.dataset.id : null,
     }));
   } catch {}
@@ -1798,28 +1845,27 @@ function toggleTiles(force) {
   });
   document.getElementById('terminals').classList.toggle('tiles-mode', tilesMode);
   if (tilesMode) {
+    try { applyTilesLayout(); } catch {}
     try { applyTilesColumns(); } catch {}
     layoutTiles();
   } else {
     const termWrap = document.getElementById('terminals');
+    termWrap.removeAttribute('data-tiles-layout');
     termWrap.classList.remove('has-tile-zoom');
-    termWrap.querySelectorAll('.term-wrapper.tile-zoomed').forEach(el => el.classList.remove('tile-zoomed'));
+    termWrap.querySelectorAll('.term-wrapper.tile-zoomed, .term-wrapper.tile-active, .term-wrapper.tile-inactive').forEach(el => {
+      el.classList.remove('tile-zoomed', 'tile-active', 'tile-inactive');
+    });
     termWrap.querySelectorAll('.term-tile-header').forEach(el => el.remove());
     try { termWrap.style.gridTemplateColumns = ''; } catch {}
     try { if (typeof disconnectTileMountObserver === 'function') disconnectTileMountObserver(); } catch {}
-    // G6: entering tiles mounted up to 10 background CodeMirrors; release the
-    // non-active text editors on exit so memory drops back. Buffers (content,
-    // undo history, cursor) are kept in seeds, so reactivating a tab rebuilds
-    // without a disk round-trip — same as the P-025 lazy release on switch.
     try {
       tabs.forEach(t => {
         if (t.type === 'file' && t.viewer === 'text' && t.cm && t.id !== activeTabId && typeof releaseTabEditor === 'function') releaseTabEditor(t);
       });
     } catch (e) { console.warn('exit-tiles release failed:', e); }
-    // Every tile had tile geometry: refit all, not just the active tab, or
-    // background terms keep tile sizes until visited.
     setTimeout(() => { try { refitTiles(); } catch (e) { console.warn(e); } }, 60);
   }
+  try { syncTileActiveStates(); } catch {}
   try { persistTilesState(); } catch {}
 }
 
@@ -1999,6 +2045,7 @@ function layoutTiles() {
     try { refreshTileHeader(tab); } catch {}
     try { syncMergedTileChrome(tab); } catch {}
   });
+  try { syncTileActiveStates(); } catch {}
   // B3: a new/activated non-zoomed tab while zoomed would be invisible —
   // drop zoom so the active tab shows instead of an empty-looking grid.
   try {
@@ -2252,6 +2299,7 @@ uiActions.register("click", {
     setTerminalSessionsFilter('all');
     document.getElementById('term-sessions-search').focus();
   },
+  "cycle-tiles-layout": function () { return cycleTilesLayout(); },
 });
 uiActions.register("input", {
   "filter-terminal-sessions-list": function (event) { return filterTerminalSessionsList(true); },

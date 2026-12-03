@@ -411,25 +411,43 @@ app.on('activate', () => {
   if (mainWindow === null) createWindow();
 });
 
+function isLocalRenderer(event) {
+  try {
+    const raw = event && event.senderFrame ? event.senderFrame.url : '';
+    const u = new URL(raw);
+    return u.protocol === 'http:' && u.hostname === '127.0.0.1' && Number(u.port || 80) === Number(PORT);
+  } catch {
+    return false;
+  }
+}
+
+function isAllowedHostUrl(raw) {
+  try {
+    const u = new URL(String(raw || ''));
+    return u.protocol === 'http:' || u.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 // ── Exit app (from Settings → Exit app) ──────────────────────────
-ipcMain.handle('exit-app', () => {
+ipcMain.handle('exit-app', (event) => {
+  if (!isLocalRenderer(event)) return false;
   app.quit();
+  return true;
 });
 
 // ── Auto-start on login ──────────────────────────────────────
-ipcMain.handle('get-autostart', () => {
+ipcMain.handle('get-autostart', (event) => {
+  if (!isLocalRenderer(event)) return false;
   return app.getLoginItemSettings().openAtLogin;
 });
 
-ipcMain.handle('set-autostart', (_event, enabled) => {
+ipcMain.handle('set-autostart', (event, enabled) => {
+  if (!isLocalRenderer(event)) return false;
   // IPC is renderer-reachable: accept a strict boolean only, so a compromised
   // renderer can't smuggle unexpected values into the login-item settings.
   const open = enabled === true;
-  // Preserve the app's own args across autostart, but strip Electron/Chromium
-  // runtime flags (they are re-added by the runtime itself and must not
-  // accumulate in the login item). A denylist of known runtime flags keeps
-  // future app flags working; compare on the part before '=' so --flag=v
-  // forms are caught too.
   const RUNTIME_FLAGS = new Set([
     '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage',
     '--disable-software-rasterizer', '--enable-logging', '--v', '--vmodule',
@@ -443,4 +461,54 @@ ipcMain.handle('set-autostart', (_event, enabled) => {
     args: process.argv.slice(1).filter(a => !RUNTIME_FLAGS.has(String(a).split('=')[0]))
   });
   return app.getLoginItemSettings().openAtLogin;
+});
+
+// ── Multi-Server Hub (F-04) ──────────────────────────────────
+ipcMain.handle('hosts:probe', async (event, rawUrl) => {
+  if (!isLocalRenderer(event)) return { online: false, error: 'Forbidden' };
+  if (!isAllowedHostUrl(rawUrl)) return { online: false, error: 'Invalid URL' };
+  const base = String(rawUrl).replace(/\/+$/, '');
+  const t0 = Date.now();
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), 3000);
+  try {
+    const res = await fetch(`${base}/api/auth/required`, { signal: ac.signal });
+    const ms = Date.now() - t0;
+    return { online: res.ok, ms, status: res.status };
+  } catch (e) {
+    return { online: false, error: e && e.name === 'AbortError' ? 'Timeout' : 'Unreachable' };
+  } finally {
+    clearTimeout(timer);
+  }
+});
+
+ipcMain.handle('hosts:switch', (event, rawUrl) => {
+  if (!isLocalRenderer(event)) return false;
+  if (!isAllowedHostUrl(rawUrl) || !mainWindow) return false;
+  mainWindow.loadURL(String(rawUrl));
+  return true;
+});
+
+ipcMain.handle('hosts:openWindow', (event, rawUrl) => {
+  if (!isLocalRenderer(event)) return false;
+  if (!isAllowedHostUrl(rawUrl)) return false;
+  const win = new BrowserWindow({
+    width: 1100,
+    height: 700,
+    minWidth: 600,
+    minHeight: 400,
+    title: 'WebTun',
+    icon: path.join(__dirname, '..', 'public', 'icon-512.png'),
+    webPreferences: {
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
+      webviewTag: false,
+      navigateOnDragDrop: false,
+    }
+  });
+  win.loadURL(String(rawUrl));
+  return true;
 });

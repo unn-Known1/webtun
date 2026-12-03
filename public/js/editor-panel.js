@@ -43,7 +43,7 @@ async function initCodeMirror() {
   const ta = document.getElementById('editor-textarea');
   if (!ta) return null;
   try {
-    editor = CodeMirror.fromTextArea(ta, Object.assign({}, CM_BASE_OPTIONS, {
+    const cmOpts = Object.assign({}, CM_BASE_OPTIONS, {
       lineWrapping: !!(typeof settings !== 'undefined' && settings.editorWrap),
       tabSize: (typeof settings !== 'undefined' && settings.tabSize) || 2,
       indentUnit: (typeof settings !== 'undefined' && settings.tabSize) || 2,
@@ -61,7 +61,10 @@ async function initCodeMirror() {
           closeEditor();
         },
       }
-    }));
+    });
+    editor = (window.WebTunEditorAdapter && typeof window.WebTunEditorAdapter.create === 'function')
+      ? window.WebTunEditorAdapter.create(ta, cmOpts)
+      : CodeMirror.fromTextArea(ta, cmOpts);
     editor.on('change', () => {
       updateEditorDirty();
       autoSaveDraft();
@@ -676,21 +679,140 @@ async function reloadPanelFile() {
 let openFileWatchTimer = null;
 function startOpenFileWatcher() {
   if (openFileWatchTimer) return;
-  const tick = () => { try { checkOpenFiles(); } catch (e) { console.warn(e); } };
+  const tick = (force) => {
+    if (!force && window._liveFilePushHealthy) return;
+    try { checkOpenFiles(); } catch (e) { console.warn(e); }
+  };
   const onVisibility = () => {
     if (document.hidden) {
       if (openFileWatchTimer) { clearInterval(openFileWatchTimer); openFileWatchTimer = null; }
     } else {
-      tick();
-      if (!openFileWatchTimer) openFileWatchTimer = setInterval(tick, 10000);
+      tick(true);
+      try { syncFileWatchSubscriptions(); } catch {}
+      if (!openFileWatchTimer) openFileWatchTimer = setInterval(() => tick(false), 10000);
     }
   };
   document.addEventListener('visibilitychange', onVisibility, { passive: true });
-  window.addEventListener('focus', tick);
+  window.addEventListener('focus', () => tick(true));
   window.addEventListener('pagehide', () => {
     if (openFileWatchTimer) { clearInterval(openFileWatchTimer); openFileWatchTimer = null; }
+    stopLiveFileEvents();
   }, { passive: true });
-  openFileWatchTimer = setInterval(tick, 10000);
+  openFileWatchTimer = setInterval(() => tick(false), 10000);
+}
+
+// ── Live File Push via SSE (F-07) ──
+let _liveFileES = null;
+let _liveFileClientId = null;
+let _liveFileReconnectTimer = null;
+let _liveFileDirRefreshTimer = null;
+window._liveFilePushHealthy = false;
+
+function _collectWatchedOpenFiles() {
+  const set = new Set();
+  if (panelState && panelState.path && document.getElementById('editor-view')?.classList.contains('open')) {
+    set.add(panelState.path);
+  }
+  if (Array.isArray(tabs)) {
+    for (const t of tabs) {
+      if (t && t.type === 'file' && !t.closed && t.path) set.add(t.path);
+    }
+  }
+  return [...set].slice(0, 12);
+}
+
+async function syncFileWatchSubscriptions() {
+  if (!_liveFileClientId || !window._appUnlocked) return;
+  try {
+    await api('/api/files/watch', {
+      method: 'POST',
+      body: JSON.stringify({
+        clientId: _liveFileClientId,
+        dir: currentPath || '',
+        files: _collectWatchedOpenFiles(),
+      })
+    });
+  } catch {}
+}
+
+function stopLiveFileEvents() {
+  window._liveFilePushHealthy = false;
+  _liveFileClientId = null;
+  if (_liveFileReconnectTimer) { clearTimeout(_liveFileReconnectTimer); _liveFileReconnectTimer = null; }
+  if (_liveFileDirRefreshTimer) { clearTimeout(_liveFileDirRefreshTimer); _liveFileDirRefreshTimer = null; }
+  if (_liveFileES) {
+    try { _liveFileES.close(); } catch {}
+    _liveFileES = null;
+  }
+}
+
+function startLiveFileEvents() {
+  if (_liveFileES || typeof EventSource === 'undefined' || !window._appUnlocked) return;
+  const qs = new URLSearchParams();
+  if (typeof authToken !== 'undefined' && authToken) qs.set('token', authToken);
+  if (currentPath) qs.set('dir', currentPath);
+  const es = new EventSource(`/api/files/events?${qs.toString()}`);
+  _liveFileES = es;
+
+  es.addEventListener('ready', (ev) => {
+    try {
+      const data = JSON.parse(ev.data || '{}');
+      _liveFileClientId = data.clientId || null;
+      window._liveFilePushHealthy = !data.fallback;
+      if (_liveFileClientId) syncFileWatchSubscriptions();
+    } catch {
+      window._liveFilePushHealthy = true;
+    }
+  });
+
+  es.addEventListener('fallback', () => {
+    window._liveFilePushHealthy = false;
+  });
+
+  es.addEventListener('dir-changed', (ev) => {
+    try {
+      const data = JSON.parse(ev.data || '{}');
+      if (!data.path || data.path !== currentPath) return;
+      if (document.hidden) return;
+      clearTimeout(_liveFileDirRefreshTimer);
+      _liveFileDirRefreshTimer = setTimeout(() => {
+        if (currentPath && !document.hidden) loadFiles(currentPath, { background: true });
+      }, 250);
+    } catch {}
+  });
+
+  es.addEventListener('file-changed', (ev) => {
+    try {
+      const data = JSON.parse(ev.data || '{}');
+      const changedPath = data.path;
+      if (!changedPath) return;
+      if (panelState && panelState.path === changedPath && document.getElementById('editor-view')?.classList.contains('open')) {
+        checkOneOpenFile({ kind: 'panel', path: changedPath });
+      }
+      if (Array.isArray(tabs)) {
+        for (const t of tabs) {
+          if (t && t.type === 'file' && !t.closed && t.path === changedPath) {
+            const kind = t.viewer === 'text' ? 'tab' : 'doctab';
+            checkOneOpenFile({ kind, tab: t, path: changedPath });
+          }
+        }
+      }
+    } catch {}
+  });
+
+  es.onerror = () => {
+    window._liveFilePushHealthy = false;
+    if (_liveFileES === es && es.readyState === EventSource.CLOSED) {
+      _liveFileES = null;
+      _liveFileClientId = null;
+      if (!_liveFileReconnectTimer && window._appUnlocked) {
+        _liveFileReconnectTimer = setTimeout(() => {
+          _liveFileReconnectTimer = null;
+          if (window._appUnlocked && !document.hidden) startLiveFileEvents();
+        }, 8000);
+      }
+    }
+  };
 }
 
 let _extToastAt = 0;
