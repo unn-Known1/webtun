@@ -10,10 +10,20 @@ function previewBuildUrl(port, pth) {
     p = p.slice(prefix.length) || '/';
   }
   if (!p.startsWith('/')) p = '/' + p;
+  // Split off fragment and query before encoding: the path segments need
+  // percent-encoding, but ?query and #hash must pass through so apps that
+  // use query strings (Jupyter ?token=, docs ?a=1) keep working.
+  let hash = '';
+  const hi = p.indexOf('#');
+  if (hi !== -1) { hash = p.slice(hi); p = p.slice(0, hi); }
+  let qs = '';
+  const qi = p.indexOf('?');
+  if (qi !== -1) { qs = p.slice(qi + 1); p = p.slice(0, qi); }
   // Encode each segment separately: encodeURI leaves ?&# unescaped, which
   // corrupts the ?token= query the token is appended to.
   const enc = p.split('/').map(seg => encodeURIComponent(seg)).join('/');
-  return `/api/preview/${port}${enc}?token=${encodeURIComponent(authToken)}`;
+  const sep = qs ? `?${qs}&` : '?';
+  return `/api/preview/${port}${enc}${sep}token=${encodeURIComponent(authToken)}${hash}`;
 }
 // Accept a pasted dev URL in either field: "http://localhost:5173/docs?a=1",
 // "127.0.0.1:5173/docs", ":5173/docs" or "5173/docs" → { port, path }.

@@ -112,7 +112,10 @@ function _collectLocalPaletteItems(prefix, q) {
           subtitle: sub,
           badge: t.type === 'file' ? 'File Tab' : (t.type === 'preview' ? 'Preview' : 'Tab'),
           score: score + (prefix === '@' ? 50 : 20),
-          run: () => activateTab(t.id),
+          run: () => {
+            if (typeof getTabById === 'function' && !getTabById(t.id)) { toast('Tab no longer open', 'warning'); return; }
+            return activateTab(t.id);
+          },
         });
       }
     }

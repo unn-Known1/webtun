@@ -76,23 +76,31 @@ function adjustTermMenuPosition(menu) {
 
 const isElectron = !!(window.electronAPI && window.electronAPI.isElectron);
 
+const _scriptPending = {};
 function loadScript(src) {
-  return new Promise((resolve, reject) => {
-    const existing = document.querySelector(`script[src="${src}"]`);
-    if (existing) {
-      if (typeof CodeMirror !== 'undefined' || !src.includes('codemirror')) return resolve();
-      existing.addEventListener('load', () => resolve());
-      existing.addEventListener('error', (e) => reject(e));
-      setTimeout(() => resolve(), 500);
-      return;
-    }
+  if (_scriptPending[src]) return _scriptPending[src];
+  const existing = document.querySelector(`script[src="${src}"]`);
+  if (existing) {
+    if (typeof CodeMirror !== 'undefined' || !src.includes('codemirror')) return Promise.resolve();
+    _scriptPending[src] = new Promise((resolve, reject) => {
+      const done = () => { cleanup(); resolve(); };
+      const fail = (e) => { cleanup(); delete _scriptPending[src]; reject(e instanceof Error ? e : new Error('Failed to load ' + src)); };
+      const timer = setTimeout(() => fail(new Error('Timed out loading ' + src)), 5000);
+      function cleanup() { clearTimeout(timer); existing.removeEventListener('load', done); existing.removeEventListener('error', fail); }
+      existing.addEventListener('load', done);
+      existing.addEventListener('error', fail);
+    });
+    return _scriptPending[src];
+  }
+  _scriptPending[src] = new Promise((resolve, reject) => {
     const s = document.createElement('script');
     s.src = src;
     s.async = true;
     s.onload = () => resolve();
-    s.onerror = (e) => reject(new Error('Failed to load ' + src));
+    s.onerror = () => { delete _scriptPending[src]; reject(new Error('Failed to load ' + src)); };
     document.head.appendChild(s);
   });
+  return _scriptPending[src];
 }
 
 let _codeMirrorPromise;
@@ -106,8 +114,9 @@ async function ensureCodeMirrorLoaded() {
       const link = css.cloneNode(true);
       link.dataset.codemirror = 'true';
       await new Promise((resolve, reject) => {
-        link.onload = resolve;
-        link.onerror = () => reject(new Error('Failed to load CodeMirror styles'));
+        const timer = setTimeout(() => reject(new Error('Timed out loading CodeMirror styles')), 5000);
+        link.onload = () => { clearTimeout(timer); resolve(); };
+        link.onerror = () => { clearTimeout(timer); reject(new Error('Failed to load CodeMirror styles')); };
         document.head.appendChild(link);
       });
     }
@@ -302,6 +311,7 @@ function openLastServer() {
 
 async function init() {
   loadSettings();
+  try { updatePaletteKbd(); } catch {}
   applyTheme(settings.theme, false);
 
   const r = await api('/api/auth/required');
@@ -350,6 +360,16 @@ function clientDeviceLabel() {
     else if (/Safari/i.test(ua) && !/Chrome/i.test(ua)) br = 'Safari';
     return (br ? br + ' · ' : '') + os;
   } catch { return ''; }
+}
+// The header palette hint shows ⌘K on Apple keyboards, Ctrl K elsewhere.
+function updatePaletteKbd() {
+  try {
+    const kbd = document.getElementById('palette-kbd');
+    if (!kbd) return;
+    const ua = navigator.userAgent || '';
+    const apple = /Mac|iPhone|iPad|iPod/i.test(ua) || (navigator.platform || '').toUpperCase().indexOf('MAC') >= 0;
+    kbd.textContent = apple ? '⌘K' : 'Ctrl K';
+  } catch {}
 }
 function isSessionToken(t) {
   return typeof t === 'string' && /^[0-9a-f]{64}$/.test(t);

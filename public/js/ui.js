@@ -104,13 +104,13 @@ function syncOverlayBackground() {
 }
 function openShortcuts() {
   openOverlay('shortcuts-overlay');
-  document.getElementById('shortcuts-overlay').querySelector('.btn').focus();
+  try { document.getElementById('shortcuts-overlay')?.querySelector('.btn')?.focus(); } catch {}
 }
 function openOverlay(id) {
-  lastFocusedElement = document.activeElement;
-  _focusStack.push(document.activeElement);
   const overlay = document.getElementById(id);
   if (!overlay) return;
+  lastFocusedElement = document.activeElement;
+  _focusStack.push(document.activeElement);
   overlay.classList.add('open');
   syncOverlayBackground();
   overlay.setAttribute('role', 'dialog');
@@ -293,8 +293,16 @@ document.querySelectorAll('.overlay').forEach(o => {
 
 function setBtnBusy(btn, busy) {
   if (!btn) return;
-  if (busy) { btn.dataset.busy = 'true'; btn.classList.add('loading'); btn.disabled = true; btn.setAttribute('aria-busy','true'); }
-  else { btn.dataset.busy = 'false'; btn.classList.remove('loading'); btn.disabled = false; btn.removeAttribute('aria-busy'); }
+  if (busy) {
+    if (btn.dataset.prevDisabled === undefined) btn.dataset.prevDisabled = btn.disabled ? 'true' : 'false';
+    btn.dataset.busy = 'true'; btn.classList.add('loading'); btn.disabled = true; btn.setAttribute('aria-busy','true');
+  }
+  else {
+    btn.dataset.busy = 'false'; btn.classList.remove('loading'); btn.removeAttribute('aria-busy');
+    const prev = btn.dataset.prevDisabled;
+    delete btn.dataset.prevDisabled;
+    btn.disabled = prev === 'true';
+  }
 }
 
 function showFieldError(id, msg) {
@@ -454,6 +462,7 @@ function toast(msg, type = 'info', opts = {}) {
 
   const iconSpan = document.createElement('span');
   iconSpan.className = 'toast-ico';
+  iconSpan.setAttribute('aria-hidden', 'true');
   iconSpan.innerHTML = TOAST_ICONS[type] || TOAST_ICONS.info;
   contentWrap.appendChild(iconSpan);
 
@@ -476,13 +485,17 @@ function toast(msg, type = 'info', opts = {}) {
   copyBtn.addEventListener('click', (e) => {
     e.stopPropagation();
     try {
-      navigator.clipboard.writeText(msg);
-      copyBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>';
-      copyBtn.style.color = 'var(--green)';
-      setTimeout(() => {
-        copyBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
-        copyBtn.style.color = '';
-      }, 1200);
+      const p = navigator.clipboard?.writeText?.(msg);
+      const done = () => {
+        copyBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>';
+        copyBtn.style.color = 'var(--green)';
+        setTimeout(() => {
+          copyBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+          copyBtn.style.color = '';
+        }, 1200);
+      };
+      if (p && typeof p.then === 'function') p.then(done).catch(() => {});
+      else done();
     } catch {}
   });
   actionsWrap.appendChild(copyBtn);

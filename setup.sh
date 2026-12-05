@@ -467,13 +467,13 @@ for _ in {1..10}; do
   # The systemd path has no $! to probe.
   if [ "$USE_SYSTEMD" != "true" ] && ! kill -0 "$SERVER_PID" 2>/dev/null; then break; fi
   if command -v curl &>/dev/null; then
-    if curl -sf "http://localhost:$PORT/api/auth/required" &>/dev/null; then
+    if curl -sf "http://127.0.0.1:$PORT/api/auth/required" &>/dev/null; then
       # Double-check that our pid still owns the port (lsof/ss check not fatal)
       SERVER_UP=true
       break
     fi
   elif command -v wget &>/dev/null; then
-    if wget -q "http://localhost:$PORT/api/auth/required" -O /dev/null 2>/dev/null; then
+    if wget -q "http://127.0.0.1:$PORT/api/auth/required" -O /dev/null 2>/dev/null; then
       SERVER_UP=true
       break
     fi

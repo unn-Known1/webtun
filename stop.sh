@@ -67,8 +67,10 @@ fi
 # the next boot's tunnel validation instead).
 if [ "$stopped" = true ] && command -v pkill &>/dev/null; then
   # Anchor the port: without ($|[[:space:]]) PORT=300 would also match
-  # a tunnel on :3000.
-  if pkill -f "cloudflared tunnel --url http://localhost:$PORT($|[[:space:]])" 2>/dev/null; then
+  # a tunnel on :3000. Host is intentionally unanchored: the CLI dials
+  # 127.0.0.1 for wildcard binds but passes a LAN host through verbatim
+  # (--host 192.168.x.x), so anchoring localhost would orphan those tunnels.
+  if pkill -f "cloudflared tunnel --url http://[^[:space:]]*:$PORT($|[[:space:]])" 2>/dev/null; then
     echo "✓ Tunnel for port $PORT stopped"
   fi
 fi

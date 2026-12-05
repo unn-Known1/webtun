@@ -106,7 +106,17 @@ else:
                 if not data:
                     stop_bridge(0, None)
                     break
-                os.write(master, data)
+                # Nonblocking master: a big paste can hit EAGAIN. The old
+                # bare `os.write` dropped those bytes silently (lost input);
+                # wait writable and retry instead.
+                while data:
+                    try:
+                        written = os.write(master, data)
+                        data = data[written:]
+                    except BlockingIOError:
+                        select.select([], [master], [], 1.0)
+                    except OSError:
+                        break
             except OSError:
                 pass
 

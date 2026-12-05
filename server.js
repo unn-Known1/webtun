@@ -1,6 +1,7 @@
 // Load .env without dotenv dependency.
 // Repo-local __dirname/.env first (back-compat), then the user data dir
-// (~/.config/webtun/.env — the writable home for global/npx installs).
+// ($WEBTUN_DATA_DIR/.env when set — Docker mounts it at /config — else
+// ~/.config/webtun/.env, the writable home for global/npx installs).
 function loadEnvFile(envPath) {
   try {
     const envContent = require('fs').readFileSync(envPath, 'utf8');
@@ -26,9 +27,17 @@ try {
   const _p = require('path');
   loadEnvFile(_p.join(__dirname, '.env'));
   try {
-    const _home = require('os').homedir();
-    const _base = process.env.XDG_CONFIG_HOME || _p.join(_home, '.config');
-    loadEnvFile(_p.join(_base, 'webtun', '.env'));
+    // Honor the Docker override here too: without this, $WEBTUN_DATA_DIR/.env
+    // (PIN, PORT, … on the /config volume) was never preloaded at boot and the
+    // container silently ran on defaults.
+    const _wd = (process.env.WEBTUN_DATA_DIR || '').trim();
+    if (_wd) {
+      loadEnvFile(_p.join(_wd, '.env'));
+    } else {
+      const _home = require('os').homedir();
+      const _base = process.env.XDG_CONFIG_HOME || _p.join(_home, '.config');
+      loadEnvFile(_p.join(_base, 'webtun', '.env'));
+    }
   } catch {}
 } catch {}
 
@@ -127,7 +136,9 @@ const PORT = (() => {
 })();
 // Resolved safely — ignores invalid or directory paths (e.g. SHELL="/" in containers)
 const SHELL = resolveShell();
-const HOST = process.env.HOST || '0.0.0.0';
+// Trimmed: `HOST=" 0.0.0.0 "` (easy to introduce via .env editors) used to be
+// passed verbatim to listen() and fail with a cryptic error.
+const HOST = (process.env.HOST || '').trim() || '0.0.0.0';
 const ALLOW_FULL_FS = process.env.ALLOW_FULL_FS !== 'false';
 const WORKSPACE_ROOT = (() => {
   let ws = process.env.WORKSPACE_ROOT ? path.resolve(process.env.WORKSPACE_ROOT) : os.homedir();
@@ -300,14 +311,23 @@ app.use((err, req, res, next) => {
 // Set TRUST_PROXY=true in .env if behind a reverse proxy
 app.set('trust proxy', process.env.TRUST_PROXY === 'true' ? 1 : 'loopback');
 
-// Writable runtime data dir — always ~/.config/webtun (or
-// $XDG_CONFIG_HOME/webtun), for repo checkouts and installs alike. The legacy
-// __dirname location is only a migration SOURCE (see migrateLegacyState) and
-// the last-resort fallback below. One writable home keeps PIN/history/tunnel
-// persistence identical for `node server.js`, global/npx installs, and the
-// packaged Electron app (whose __dirname lives inside read-only app.asar).
+// Writable runtime data dir — $WEBTUN_DATA_DIR first (Docker/compose mount it at
+// /config; without this the container wrote state to ~/.config/webtun and lost
+// it with the layer), then $XDG_CONFIG_HOME/webtun, for repo checkouts and
+// installs alike. The legacy __dirname location is only a migration SOURCE
+// (see migrateLegacyState) and the last-resort fallback below. One writable
+// home keeps PIN/history/tunnel persistence identical for `node server.js`,
+// global/npx installs, and the packaged Electron app (whose __dirname lives
+// inside read-only app.asar).
 function resolveDataDir() {
   try {
+    // WEBTUN_DATA_DIR is the full data dir (Docker mounts it at /config), not
+    // a config-home base — use it verbatim so state lands on the volume.
+    const override = (process.env.WEBTUN_DATA_DIR || '').trim();
+    if (override) {
+      fs.mkdirSync(override, { recursive: true });
+      return override;
+    }
     const base = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
     const dir = path.join(base, 'webtun');
     fs.mkdirSync(dir, { recursive: true });
@@ -454,8 +474,8 @@ app.delete('/api/license', authRateLimiter, checkPin, requireRole('admin'), (req
 const billing = require('./lib/server/billing').createBillingService({ license: licenseLib, statusJson: licenseStatusJson });
 app.post('/api/billing/checkout', authRateLimiter, checkPin, requireRole('admin'), billing.checkout);
 app.post('/api/billing/portal', authRateLimiter, checkPin, requireRole('admin'), billing.portal);
-app.get('/api/billing/claim', rateLimiter, billing.claim);
-app.get('/api/billing/renewals', checkPin, requireRole('admin'), billing.renewals);
+app.get('/api/billing/claim', authRateLimiter, billing.claim);
+app.get('/api/billing/renewals', rateLimiter, checkPin, requireRole('admin'), billing.renewals);
 app.post('/api/billing/renewals/claim', authRateLimiter, checkPin, requireRole('admin'), billing.renewalClaim);
 function billingWebhookHandler(req, res) { return billing.webhook(req, res); }
 
@@ -486,11 +506,20 @@ registerFileRoutes({ app, checkPin, requireRole, isViewerReq, rateLimiter, paths
 // ── Network info ──────────────────────────────────────────────────────
 const NET_STATS_TTL_MS = 2000;
 let _netStatsCache = { at: 0, data: null };
+// Single-flight: concurrent polls during a miss share one computation instead
+// of each shelling out to ss/netstat themselves (B: stats stampede).
+let _netStatsInflight = null;
 app.get('/api/system/network', rateLimiter, checkPin, async (req, res) => {
   try {
     if (_netStatsCache.data && Date.now() - _netStatsCache.at < NET_STATS_TTL_MS) {
       return res.json(_netStatsCache.data);
     }
+    if (_netStatsInflight) {
+      return res.json(await _netStatsInflight);
+    }
+    let _resolve, _reject;
+    _netStatsInflight = new Promise((a, b) => { _resolve = a; _reject = b; });
+    try {
     const plat = os.platform();
     const statsMap = new Map();
     try {
@@ -693,7 +722,14 @@ app.get('/api/system/network', rateLimiter, checkPin, async (req, res) => {
       listeningPorts: listenPorts,
     };
     _netStatsCache = { at: Date.now(), data: payload };
+    _resolve(payload);
     res.json(payload);
+    } catch (_inner) {
+      _reject(_inner);
+      throw _inner;
+    } finally {
+      _netStatsInflight = null;
+    }
   } catch (e) {
     sendErr(res, e);
   }
@@ -810,11 +846,24 @@ registerGitRoutes({ app, checkPin, requireRole, isViewerReq, rateLimiter, paths,
 // and burns a 100 ms CPU sample. Serve a 2 s-old sample instead. (B-L6)
 const SYS_STATS_TTL_MS = 2000;
 let _sysStatsCache = { at: 0, data: null };
+// Single-flight: same stampede guard as the network route — concurrent polls
+// during a miss share one df/ps/nvidia-smi round instead of each spawning it.
+let _sysStatsInflight = null;
 let _sysStatsCpuPrev = null;
 app.get('/api/system', checkPin, async (req, res) => {
   if (_sysStatsCache.data && Date.now() - _sysStatsCache.at < SYS_STATS_TTL_MS) {
     return res.json(_sysStatsCache.data);
   }
+  if (_sysStatsInflight) {
+    try {
+      return res.json(await _sysStatsInflight);
+    } catch (e) {
+      return sendErr(res, e);
+    }
+  }
+  let _resolve, _reject;
+  _sysStatsInflight = new Promise((a, b) => { _resolve = a; _reject = b; });
+  try {
   const cpus = os.cpus();
   const cpuModel = cpus.length > 0 ? cpus[0].model : 'unknown';
   const cpuCount = cpus.length;
@@ -1000,7 +1049,14 @@ app.get('/api/system', checkPin, async (req, res) => {
     processes
   };
   _sysStatsCache = { at: Date.now(), data: payload };
-  res.json(payload);
+    _resolve(payload);
+    res.json(payload);
+  } catch (e) {
+    _reject(e);
+    sendErr(res, e);
+  } finally {
+    _sysStatsInflight = null;
+  }
 });
 
 // ── Kill process (from System Stats) ────────────────────────────────
@@ -1596,7 +1652,7 @@ function cleanup() {
 
 function startServer(opts = {}) {
   const port = opts.port || PORT;
-  const host = opts.host || HOST;
+  const host = (opts.host || HOST || '').trim() || '0.0.0.0';
 
   migrateLegacyState();
   try { auditSync.loadPolicy(); } catch {}
@@ -1607,8 +1663,13 @@ function startServer(opts = {}) {
   // process that cannot bind never destroys another instance's sessions.
 
   return new Promise((resolve, reject) => {
-    server.once('error', reject);
+    const onErr = err => {
+      try { server.removeListener('error', onErr); } catch {}
+      reject(err);
+    };
+    server.once('error', onErr);
     server.listen(port, host, () => {
+      try { server.removeListener('error', onErr); } catch {}
       console.log(`\n  WebTun running → http://localhost:${port}`);
       if (auth.pin) console.log(`  PIN protection enabled`);
       console.log('');
@@ -1635,7 +1696,7 @@ function startServer(opts = {}) {
 }
 
 process.on('uncaughtException', e => {
-  console.error('Uncaught:', e.message);
+  console.error('Uncaught:', (e && e.stack) || e);
   try { cleanup(); } catch {}
   process.exit(1);
 });
@@ -1663,5 +1724,8 @@ module.exports = { app, server, startServer, PORT, WORKSPACE_ROOT, findCloudflar
 Object.defineProperty(module.exports, 'PIN', { get: () => auth.pin, enumerable: true });
 
 if (require.main === module) {
-  startServer();
+  startServer().catch(e => {
+    console.error('Failed to start:', (e && e.message) || e);
+    process.exit(1);
+  });
 }

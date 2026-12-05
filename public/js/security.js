@@ -954,18 +954,31 @@ function renderAuditLog() {
 
 function exportAuditLog(format) {
   const fmt = format === 'csv' ? 'csv' : 'json';
-  const params = new URLSearchParams({ format: fmt, token: authToken || '' });
+  const params = new URLSearchParams({ format: fmt });
   const roleFilter = (document.getElementById('audit-role-filter')?.value || '').trim();
   const qEl = document.getElementById('audit-search-input') || document.getElementById('audit-filter-input');
   const q = (qEl?.value || '').trim();
   if (roleFilter) params.set('role', roleFilter);
   if (q) params.set('action', q);
-  const a = document.createElement('a');
-  a.href = `/api/audit/export?${params.toString()}`;
-  a.download = `webtun-audit.${fmt}`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
+  // Fetch via header auth + blob download: embedding the live session token in
+  // a navigational ?token= URL leaks it into browser history, server logs and
+  // Referer headers. The export endpoint accepts x-pin-token like every API.
+  fetch(`/api/audit/export?${params.toString()}`, { headers: { 'x-pin-token': authToken || '' } }).then(async (r) => {
+    if (!r.ok) {
+      let msg = 'Export failed (' + r.status + ')';
+      try { const b = await r.json(); if (b && b.error) msg = b.error; } catch {}
+      toast(msg, 'error');
+      return;
+    }
+    const blob = await r.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `webtun-audit.${fmt}`;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { try { URL.revokeObjectURL(url); } catch {} try { document.body.removeChild(a); } catch {} }, 1000);
+  }).catch(() => toast('Export failed', 'error'));
 }
 
 async function clearAuditLog() {

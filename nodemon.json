@@ -4,6 +4,13 @@
   "ignore": [
     ".tunnels.json",
     ".cmdhist.json",
+    ".ssh-state.json",
+    ".trusted-devices.json",
+    ".webauthn.json",
+    ".users.json",
+    "hosts.json",
+    ".session-labels.json",
+    ".env",
     "license.json",
     "pending-licenses.json",
     "audit-log.json",

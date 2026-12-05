@@ -152,6 +152,10 @@ function connectWebSocket(tab, isReconnect = false) {
           toast('Terminal reconnecting — input not sent', 'warning');
         }
       } catch {}
+      // A paste cached while offline must not hijack the next online Enter:
+      // the disconnected path returns before history capture, so the stale
+      // _lastPasteText would be consumed as a later, unrelated command.
+      tab._lastPasteText = null;
       trackTermKeystrokes(tab, data);
       return;
     }
@@ -237,6 +241,10 @@ function connectWebSocket(tab, isReconnect = false) {
   };
 
   ws.onopen = () => {
+    // Stale socket: a rapid manual reconnect replaced tab.ws while this
+    // handshake was in flight. Closing it avoids a leaked ping timer and a
+    // policy reset that belongs to the live socket.
+    if (tab.ws !== ws) { try { ws.close(); } catch {} return; }
     try { if (tab._openTimer) { clearTimeout(tab._openTimer); tab._openTimer = null; } } catch {}
     terminalRetryPolicy(tab).reset();
     tab.processExited = false;
@@ -264,7 +272,10 @@ function connectWebSocket(tab, isReconnect = false) {
   // across two 0x00 frames no longer decodes as U+FFFD), and a trailing
   // unterminated OSC is held in oscBuf and prepended to the next frame.
   let oscBuf = '';
-  if (!tab._termDecoder) { try { tab._termDecoder = new TextDecoder(); } catch {} }
+  // Fresh streaming decoder per connection: a socket that died mid-multibyte
+  // char leaves partial bytes in the old decoder, which would merge with the
+  // next socket's first bytes into a corrupt character.
+  try { tab._termDecoder = new TextDecoder(); } catch {}
   function handleOsc52(value, tab) {
     const parts = value.split(';');
     const targets = parts[0];
@@ -554,8 +565,10 @@ function handleClientEvent(payload) {
   ws.onclose = event => {
     try { if (tab._openTimer) { clearTimeout(tab._openTimer); tab._openTimer = null; } } catch {}
     // The open-timeout's fallback may invoke onclose after cleanup already
-    // ran for a newer socket — never kill a live replacement.
-    if (tab.ws && tab.ws !== ws) return;
+    // ran for a newer socket — never kill a live replacement. Strict identity:
+    // tab.ws is nulled by cleanup, so a truthy check would let a late close
+    // from a dead socket schedule a second reconnect loop.
+    if (tab.ws !== ws) return;
     cleanupWebSocket(tab);
     const policy = terminalRetryPolicy(tab);
     const retry = policy.next({ closed: tab.closed, exited: tab.processExited, code: event?.code, reason: event?.reason, sessionId: tab.sessionId });
@@ -818,12 +831,13 @@ function initTerminal(tab) {
       e.stopPropagation();
       const text = (e.clipboardData || window.clipboardData)?.getData('text');
       if (!text) return;
-      tab._lastPasteText = text;
-      tab._currentInput = ((tab._currentInput || '') + text.split('\n').pop()).slice(-4096);
       if (!tab.ws || tab.ws.readyState !== WebSocket.OPEN) {
         try { toast('Terminal reconnecting — paste not sent', 'warning'); } catch {}
         return;
       }
+      // Only cache for history when actually sent (see pasteToTerminal).
+      tab._lastPasteText = text;
+      tab._currentInput = ((tab._currentInput || '') + text.split('\n').pop()).slice(-4096);
       // sendWsInput() chunks on character boundaries — the old fixed 60KB byte
       // slices cut multibyte characters in half, showing up as � in the shell.
       const bracketed = '\x1b[200~' + text + '\x1b[201~';
@@ -1385,6 +1399,10 @@ function sendKey(key) {
   const tab = (typeof getTermCtxTarget === 'function' ? getTermCtxTarget() : null) || getActiveTab();
   if (!tab) return;
   if (tab.ws && tab.ws.readyState === WebSocket.OPEN) {
+    // The mobile key bar synthesizes input past xterm's onData, so the
+    // history keystroke model would otherwise never see it (mobile-typed
+    // commands silently missing from history). Feed it explicitly.
+    try { if (typeof WebTunTerminalConnection !== 'undefined') WebTunTerminalConnection.trackInput(tab, modified); } catch {}
     sendTerminalInput(tab, modified);
   } else {
     try {
@@ -1944,9 +1962,12 @@ function pasteToTerminal() {
     // to the active tab once the menu is dismissed (target is cleared).
     const tab = (typeof getTermCtxTarget === 'function' ? getTermCtxTarget() : null) || getActiveTab();
     if (!tab) return;
-    tab._lastPasteText = text;
-    tab._currentInput = ((tab._currentInput || '') + String(text).split('\n').pop()).slice(-4096);
+    // Cache the paste for history only when it is actually sent: kept across
+    // a disconnect it would hijack the next online Enter as a stale command
+    // (the offline path returns before history capture).
     if (tab?.ws && tab.ws.readyState === WebSocket.OPEN) {
+      tab._lastPasteText = text;
+      tab._currentInput = ((tab._currentInput || '') + String(text).split('\n').pop()).slice(-4096);
       // Bracketed paste: wrap in escape sequences so the shell buffers the input.
       // sendWsInput() chunks on character boundaries, so multibyte UTF-8 is never split.
       const bracketed = '\x1b[200~' + text + '\x1b[201~';
@@ -1954,7 +1975,8 @@ function pasteToTerminal() {
       tab.term?.focus();
       toast('Pasted to terminal', 'success');
     } else {
-      toast('Terminal reconnecting — paste queued in history only', 'warning');
+      tab._lastPasteText = null;
+      toast('Terminal reconnecting — paste not sent', 'warning');
     }
   };
 

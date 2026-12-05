@@ -59,7 +59,12 @@
       }
       if (c === 27) { state = 'esc'; continue; }
       if (c === 0x9b) { state = 'csi'; continue; }
-      if (c === 127 || c === 8) tab._currentInput = (tab._currentInput || '').slice(0, -1);
+      if (c === 127 || c === 8) {
+        // Code-point aware delete: slice(0,-1) splits emoji/surrogate pairs,
+        // leaving a dangling high surrogate in the history buffer.
+        const s = tab._currentInput || '';
+        tab._currentInput = Array.from(s).slice(0, -1).join('');
+      }
       else if (c === 21 || c === 3 || c === 4) { tab._currentInput = ''; if (c !== 21) tab._lastPasteText = null; }
       else if (c === 23) tab._currentInput = (tab._currentInput || '').replace(/\S+\s*$/, '');
       else if (c === 11) { tab._yank = tab._currentInput || ''; tab._currentInput = ''; }

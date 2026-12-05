@@ -345,6 +345,7 @@ function wireLpKeys() {
     const t = e.target;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
     if (document.querySelector('.overlay.open')) return;
+    if (document.querySelector('#cmd-lib-panel.open, #settings-panel.open, #notif-panel.open')) return;
     const rows = lp.querySelectorAll('#lp-cmds .lp-row');
     const row = rows[parseInt(e.key, 10) - 1];
     if (row) { e.preventDefault(); row.click(); }

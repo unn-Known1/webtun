@@ -31,12 +31,17 @@ function loadSettings() {
       if (typeof s.tabSize === 'number' && [2, 4, 8].includes(s.tabSize)) settings.tabSize = s.tabSize;
     }
   } catch(e) { console.warn(e); }
-  document.getElementById('s-theme').value = settings.theme;
+  const themeEl = document.getElementById('s-theme');
+  if (themeEl) themeEl.value = settings.theme;
   try { applyTheme(settings.theme, false); } catch {}
-  document.getElementById('s-fontsize').value = settings.fontSize;
-  document.getElementById('s-scrollback').value = settings.scrollback;
-  document.getElementById('s-font').value = settings.font;
-  document.getElementById('s-cursor').value = settings.cursor;
+  const fsEl = document.getElementById('s-fontsize');
+  if (fsEl) fsEl.value = settings.fontSize;
+  const sbEl = document.getElementById('s-scrollback');
+  if (sbEl) sbEl.value = settings.scrollback;
+  const fontEl = document.getElementById('s-font');
+  if (fontEl) fontEl.value = settings.font;
+  const curEl = document.getElementById('s-cursor');
+  if (curEl) curEl.value = settings.cursor;
   const tsEl = document.getElementById('s-tabsize');
   if (tsEl) tsEl.value = String(settings.tabSize || 2);
   syncToggle('blink'); syncToggle('bell'); syncToggle('clipboardRead'); syncToggle('passCtrlK'); syncToggle('mobilekeys'); syncToggle('confirmclose'); syncToggle('datasaver'); syncToggle('termRightClick'); syncToggle('screensaver'); syncToggle('gitEnabled'); syncToggle('gitSimple'); syncToggle('sshEnabled'); syncToggle('editorWrap');

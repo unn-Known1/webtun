@@ -27,12 +27,18 @@
       // The old map had two dead keys (nord, catppuccin — not real theme names)
       // and omitted solarized, monokai and oled, so those three showed light
       // browser chrome until the user re-picked the theme (S-12).
-      const meta = document.querySelector('meta[name="theme-color"]');
-      if (meta) {
+      // CSS may not be parsed yet when this runs in <head>: retry once the
+      // stylesheet loads so the meta theme-color is correct on first paint.
+      const updateMeta = () => {
+        const meta = document.querySelector('meta[name="theme-color"]');
+        if (!meta) return;
         try {
           const bg2 = getComputedStyle(document.documentElement).getPropertyValue('--bg2').trim();
           if (bg2) meta.content = bg2;
         } catch (e) {}
-      }
+      };
+      updateMeta();
+      document.addEventListener('DOMContentLoaded', updateMeta);
+      window.addEventListener('load', updateMeta);
     } catch(e){ console.warn('Settings init error:', e); }
   })();

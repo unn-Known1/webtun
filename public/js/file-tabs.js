@@ -614,7 +614,6 @@ async function initializeTabEditor(tab, seed, opts = {}) {
   const data = seed || await readTextForEditor(tab.path, background ? { background: true } : undefined);
   if (data && data.error) {
     if (background) {
-      if (!background || tab.closed) { /* fall through to card */ }
       try { toast(data.error, 'error'); } catch {}
       showTileErrorCard(tab, data.isBinary ? (data.error || 'Preview not supported for binary files — use Download') : (data.error || 'Could not open this file.'));
       tab.editorReady = null;
@@ -669,8 +668,29 @@ async function initializeTabEditor(tab, seed, opts = {}) {
       on: (ev, fn) => { if (ev === 'change') ta.addEventListener('input', fn); },
       getHistory: () => null,
       setHistory: () => {},
-      getCursor: () => ({ line: 0, ch: 0 }),
+      getCursor: () => {
+        const upto = ta.value.slice(0, ta.selectionStart || 0).split('\n');
+        return { line: upto.length - 1, ch: upto[upto.length - 1].length };
+      },
       setCursor: () => {},
+      getSelection: () => ta.value.slice(ta.selectionStart ?? 0, ta.selectionEnd ?? 0),
+      replaceSelection: (t) => {
+        const s = ta.selectionStart ?? ta.value.length, e = ta.selectionEnd ?? ta.value.length;
+        ta.value = ta.value.slice(0, s) + String(t ?? '') + ta.value.slice(e);
+      },
+      setSelection: (from, to) => {
+        try {
+          const lines = ta.value.split('\n');
+          const toOff = (p) => {
+            let o = 0;
+            for (let i = 0; i < (p?.line || 0) && i < lines.length; i++) o += lines[i].length + 1;
+            return o + Math.min(p?.ch || 0, (lines[p?.line] || '').length);
+          };
+          ta.focus();
+          ta.setSelectionRange(toOff(from), toOff(to));
+        } catch {}
+      },
+      scrollIntoView: () => {},
       isFallback: true
     };
   }

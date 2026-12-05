@@ -1,4 +1,4 @@
-const CACHE = 'webtun-v63';
+const CACHE = 'webtun-v64';
 const PRECACHE = [
   '/',
   '/index.html',
@@ -26,7 +26,9 @@ const PRECACHE = [
   '/js/editor-panel.js',
   '/js/file-tabs.js',
   '/js/preview.js',
-  // Viewers are lazy-loaded and runtime-cached on first use.
+  // Eagerly loaded via defer in index.html (not lazy): document/media
+  // viewers must work offline on first launch, so they are precached.
+  '/js/viewers.js',
   '/js/launchpad.js',
   '/js/settings.js',
   '/js/security.js',

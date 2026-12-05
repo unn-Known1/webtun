@@ -517,6 +517,7 @@ function pdfZoom(delta) {
 let _epubBook = null;
 let _epubRendition = null;
 let _epubPath = '';
+let _epubGen = 0;
 let _epubBlobUrl = null;
 
 // epub.js renders book content into same-origin frames, which would otherwise
@@ -546,6 +547,10 @@ function hardenEpubRendition(rendition) {
 }
 
 async function openEpubViewer(path) {
+  // Generation guard (mirrors _pdfRenderGen/_officeGen): a second open while
+  // the first fetch/display is still in flight must win — without it the
+  // stale call resumes after its await and clobbers the live rendition.
+  const myGen = ++_epubGen;
   panelState.path = path;
   panelState.original = '';
   const fileName = path.split(/[\\/]/).pop() || path;
@@ -593,6 +598,7 @@ async function openEpubViewer(path) {
   document.getElementById('epub-loc').textContent = 'Loading EPUB…';
   try {
     const resp = await fetch(`/api/files/image?path=${encodeURIComponent(path)}&_t=${Date.now()}`, { headers: { 'x-pin-token': authToken } });
+    if (myGen !== _epubGen) return;
     if (!resp.ok) throw new Error('Failed to fetch EPUB (' + resp.status + ')');
     const arrayBuffer = await resp.arrayBuffer();
     if (!arrayBuffer || arrayBuffer.byteLength < 100) throw new Error('Empty or invalid EPUB file (size ' + (arrayBuffer ? arrayBuffer.byteLength : 0) + ')');
@@ -606,6 +612,7 @@ async function openEpubViewer(path) {
     book.on('openFailed', (e) => { console.warn('EPUB openFailed', e); throw e; });
     // Ensure container is visible and has layout before renderTo
     await new Promise(r => requestAnimationFrame(r));
+    if (myGen !== _epubGen) return;
     // Try scrolled-doc first (vertical scroll), fallback to paginated if fails
     let rendition;
     try {
@@ -626,6 +633,7 @@ async function openEpubViewer(path) {
     } catch {}
     const displayTimeout = new Promise((_, reject) => setTimeout(() => reject(new Error('EPUB display timeout - try downloading the file')), 15000));
     await Promise.race([rendition.display(), displayTimeout]);
+    if (myGen !== _epubGen) { try { rendition.destroy(); } catch {} return; }
     document.getElementById('epub-loc').textContent = 'Scroll vertically • ' + (rendition.location ? 'ready' : '');
     // keyboard nav still works for scrolled-doc (prev/next section)
     rendition.on('keyup', (e) => {
@@ -642,6 +650,7 @@ async function openEpubViewer(path) {
       });
     } catch {}
   } catch (e) {
+    if (myGen !== _epubGen) return;
     console.warn('EPUB load failed', e);
     document.getElementById('epub-loc').textContent = 'Failed';
     document.getElementById('epub-view').innerHTML = '<div style="color:var(--red);padding:20px">Failed to load EPUB: ' + escHtml(e.message) + '</div>';
@@ -672,7 +681,8 @@ function cleanupDocViewers() {
   }
   const pdfViewer = document.getElementById('pdf-viewer');
   if (pdfViewer) pdfViewer.classList.remove('active');
-  // EPUB
+  // EPUB — invalidate any in-flight load/display first (mirrors PDF/Office)
+  _epubGen++;
   try { if (_epubRendition) { _epubRendition.destroy(); _epubRendition = null; } } catch {}
   try { if (_epubBook) { _epubBook.destroy(); _epubBook = null; } } catch {}
   if (_epubBlobUrl) { URL.revokeObjectURL(_epubBlobUrl); _epubBlobUrl = null; }

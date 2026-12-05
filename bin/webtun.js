@@ -55,6 +55,7 @@ function printHelp() {
     SSH_PORT              expected SSH port shown in Settings → SSH Access (default: 2222)
     CLOUDFLARE_TUNNEL_TOKEN  Cloudflare Zero Trust Named Tunnel token (auto-starts on boot)
     XDG_CONFIG_HOME       where runtime state lives (default: ~/.config/webtun)
+                          WEBTUN_DATA_DIR overrides it (Docker sets /config)
 
   Examples:
     webtun                          Start on default port
@@ -110,11 +111,11 @@ function parseArgs(argv) {
       }
     } else if (arg === '--host' || arg === '-h') {
       const raw = eqVal !== null ? eqVal : ((!argv[i+1] || argv[i+1].startsWith('-')) ? null : argv[++i]);
-      if (raw === null || raw === '') {
+      if (raw === null || raw === '' || raw.trim() === '') {
         console.error('Error: --host requires a value');
         process.exit(1);
       }
-      opts.host = raw;
+      opts.host = raw.trim();
     } else if (arg === '--pin' && eqVal !== null) {
       // Explicit form — the only way to pass a PIN that starts with "-".
       // (splitEq above already stripped "=value", so no startsWith branch needed.)
