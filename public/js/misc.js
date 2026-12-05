@@ -655,6 +655,11 @@ function renderCmdLib(filter) {
 
     list.appendChild(section);
   });
+  try {
+    if (document.getElementById('rail-pane-snippets')?.classList.contains('active') && _railSnipTab === 'library') {
+      renderRailSnippets();
+    }
+  } catch {}
 }
 
 function filterCmdLib() {
@@ -1158,10 +1163,127 @@ async function renderCmdHist() {
     });
     list.appendChild(item);
   });
+  try {
+    if (document.getElementById('rail-pane-snippets')?.classList.contains('active') && _railSnipTab === 'history') {
+      renderRailSnippets();
+    }
+  } catch {}
+}
+
+// ── Inline Snippets & History Pane (Activity Rail) ──
+let _railSnipTab = 'library';
+
+function switchRailSnipTab(tab) {
+  _railSnipTab = tab === 'history' ? 'history' : 'library';
+  const libBtn = document.getElementById('rail-snip-tab-lib');
+  const histBtn = document.getElementById('rail-snip-tab-hist');
+  if (libBtn) {
+    libBtn.classList.toggle('active', _railSnipTab === 'library');
+    libBtn.setAttribute('aria-selected', String(_railSnipTab === 'library'));
+  }
+  if (histBtn) {
+    histBtn.classList.toggle('active', _railSnipTab === 'history');
+    histBtn.setAttribute('aria-selected', String(_railSnipTab === 'history'));
+  }
+  renderRailSnippets();
+}
+
+async function renderRailSnippets() {
+  const list = document.getElementById('rail-snippets-list');
+  if (!list) return;
+  const q = (document.getElementById('rail-snippets-filter')?.value || '').trim().toLowerCase();
+  list.innerHTML = '';
+
+  if (_railSnipTab === 'history') {
+    const hist = await getCmdHist();
+    const filtered = q ? hist.filter(h => (h.cmd || '').toLowerCase().includes(q)) : hist;
+    if (!filtered.length) {
+      list.innerHTML = `<div class="rail-pane-empty">${q ? 'No matching history' : 'No commands run yet'}</div>`;
+      return;
+    }
+    filtered.slice(0, 80).forEach(h => {
+      const row = document.createElement('div');
+      row.className = 'rail-snip-row';
+      row.title = `${h.cmd} — click to paste into terminal`;
+      const main = document.createElement('div');
+      main.className = 'rail-snip-main';
+      const code = document.createElement('code');
+      code.className = 'rail-snip-cmd';
+      code.textContent = h.cmd;
+      main.appendChild(code);
+      if (h.count > 1) {
+        const meta = document.createElement('span');
+        meta.className = 'rail-snip-meta';
+        meta.textContent = `${h.count} runs`;
+        main.appendChild(meta);
+      }
+      row.appendChild(main);
+      const runBtn = document.createElement('button');
+      runBtn.type = 'button';
+      runBtn.className = 'rail-snip-run';
+      runBtn.title = 'Run in terminal';
+      runBtn.setAttribute('aria-label', 'Run ' + h.cmd);
+      runBtn.textContent = 'Run';
+      runBtn.addEventListener('click', e => { e.stopPropagation(); runCmdLib(h.cmd); });
+      row.appendChild(runBtn);
+      row.addEventListener('click', () => pasteCmdToTerminal(h.cmd));
+      list.appendChild(row);
+    });
+    return;
+  }
+
+  const all = defaultCmds().concat(getCmdLib().map(c => ({ ...c, custom: true })));
+  const filtered = all.filter(c => {
+    if (!q) return true;
+    const cat = c.cat || (c.custom ? 'My Commands' : 'Other');
+    return (c.name || '').toLowerCase().includes(q) || (c.cmd || '').toLowerCase().includes(q) || cat.toLowerCase().includes(q);
+  });
+  if (!filtered.length) {
+    list.innerHTML = `<div class="rail-pane-empty">${q ? 'No matching snippets' : 'No snippets yet'}</div>`;
+    return;
+  }
+  const byCat = {};
+  filtered.forEach(c => {
+    const cat = c.cat || (c.custom ? 'My Commands' : 'Other');
+    if (!byCat[cat]) byCat[cat] = [];
+    byCat[cat].push(c);
+  });
+  Object.keys(byCat).forEach(cat => {
+    const head = document.createElement('div');
+    head.className = 'rail-snip-group';
+    head.textContent = `${cat} · ${byCat[cat].length}`;
+    list.appendChild(head);
+    byCat[cat].forEach(c => {
+      const row = document.createElement('div');
+      row.className = 'rail-snip-row';
+      row.title = `${c.name} — click to paste into terminal`;
+      const main = document.createElement('div');
+      main.className = 'rail-snip-main';
+      const nm = document.createElement('div');
+      nm.className = 'rail-snip-name';
+      nm.textContent = c.name;
+      const code = document.createElement('code');
+      code.className = 'rail-snip-cmd';
+      code.textContent = c.cmd;
+      main.append(nm, code);
+      row.appendChild(main);
+      const runBtn = document.createElement('button');
+      runBtn.type = 'button';
+      runBtn.className = 'rail-snip-run';
+      runBtn.title = 'Run in terminal';
+      runBtn.setAttribute('aria-label', 'Run ' + c.name);
+      runBtn.textContent = 'Run';
+      runBtn.addEventListener('click', e => { e.stopPropagation(); runCmdLib(c.cmd); });
+      row.appendChild(runBtn);
+      row.addEventListener('click', () => pasteCmdToTerminal(c.cmd));
+      list.appendChild(row);
+    });
+  });
 }
 
 uiActions.register('input', {
   'clear-command-form-error': function () { clearFieldError('cmd-lib-field-error'); },
+  'rail-snip-filter': function () { return renderRailSnippets(); },
 });
 uiActions.register('keydown', {
   'navigate-command-tabs': function (event) {
@@ -1867,6 +1989,7 @@ uiActions.register("click", {
   "install-pwa": function (event) { return installPWA(); },
   "confirm-snippet-params": function () { return confirmSnippetParams(); },
   "close-overlay-snippet-params-overlay": function () { _snippetParamContext = null; return closeOverlay('snippet-params-overlay'); },
+  "rail-snip-tab": function () { return switchRailSnipTab(this.dataset.snipTab); },
 });
 uiActions.register("keydown", {
   "toggle-bookmarks": function (event) { if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleBookmarks();}; },

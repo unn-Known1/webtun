@@ -849,10 +849,12 @@ function clearAllNotifs() {
 // #ctx-menu/#term-ctx-menu lives in files.js (document click handler) —
 // left-clicks are excluded here so they can reach the explorer/editor
 // without this handler racing them.
-const _CTX_MENU_SELS = '#ctx-menu,#term-ctx-menu,#tab-ctx-menu,#new-tab-menu,#tab-list-menu,#more-menu';
+const _CTX_MENU_SELS = '#ctx-menu,#term-ctx-menu,#tab-ctx-menu,#new-tab-menu,#tab-list-menu,#more-menu,#tab-more-menu,#editor-more-menu';
 function hideAllCtxMenus() {
   try { if (typeof hideTabMenus === 'function') hideTabMenus(); } catch {}
   try { if (typeof closeMoreMenu === 'function') closeMoreMenu(); } catch {}
+  try { if (typeof closeTabMoreMenu === 'function') closeTabMoreMenu(); } catch {}
+  try { if (typeof closeEditorMoreMenu === 'function') closeEditorMoreMenu(); } catch {}
   try { document.getElementById('ctx-menu')?.classList.remove('open'); } catch {}
   // No focus steal: an outside click into the explorer/editor keeps its focus.
   try { if (typeof hideTermCtxMenu === 'function') hideTermCtxMenu(false); } catch {}

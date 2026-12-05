@@ -96,62 +96,63 @@
 
 <!-- Main App -->
 <div id="app" style="display:none">
-  <!-- Header -->
+  <!-- Header (3-zone crisp monochrome top bar) -->
   <div id="header" role="banner">
-    <button id="conn-status" type="button" aria-label="Open System Stats" title="Connected — open System Stats" data-action="open-system-stats"></button>
-    <span id="conn-status-text" class="sr-only" role="status" aria-live="polite">Connected</span>
-    <span class="control-row control-row-compact" id="logo" title="WebTun v2.3.7">
-      <svg class="logo-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <rect x="2" y="4" width="20" height="16" rx="2"/>
-        <line x1="6" y1="8" x2="10" y2="8"/>
-        <line x1="6" y1="12" x2="10" y2="12"/>
-        <line x1="12" y1="8" x2="18" y2="8"/>
-        <line x1="12" y1="12" x2="18" y2="12"/>
-      </svg>WebTun
-    </span>
-    <button id="hostname-badge" data-action="open-ssh-panel" title="Active host — click to manage SSH & connections"><span id="hostname-label">—</span></button>
-    <button class="icon-btn" id="hosts-btn" data-action="open-hosts-modal" title="Servers — switch or manage remote WebTun hosts" aria-label="Servers">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="7" rx="1.5"/><rect x="2" y="14" width="20" height="7" rx="1.5"/><circle cx="6" cy="6.5" r="1" fill="currentColor"/><circle cx="6" cy="17.5" r="1" fill="currentColor"/></svg>
-    </button>
-    <button class="header-palette-btn" data-action="open-finder" title="Command Palette & Quick Search (Ctrl+K or Ctrl+P)">
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-      <span>Quick search…</span>
-      <kbd>⌘K</kbd>
-    </button>
-    <div class="header-spacer"></div>
-    <button class="icon-btn" id="security-alert-btn" aria-label="Security alert: unreviewed login" title="Unreviewed login — click to review sessions" data-action="open-security-review" style="display:none;color:var(--amber, #e5a50a)">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
-      <span id="security-alert-count" class="count-badge" aria-hidden="true"></span>
-    </button>
-    <label id="keep-awake-toggle" class="keep-awake" title="Keep Screen Awake">
-      <input type="checkbox" id="keep-awake-cb" aria-label="Keep screen awake" data-change-action="toggle-keep-awake">
-      <span class="awake-cup" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path class="steam s1" d="M7.5 8.5c-1.2-1.4 1.2-2.2 0-3.6"/><path class="steam s2" d="M11.5 8.5c-1.2-1.4 1.2-2.2 0-3.6"/><path class="steam s3" d="M15.5 8.5c-1.2-1.4 1.2-2.2 0-3.6"/><path d="M4 10.5h13V16a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4v-5.5z"/><path d="M17 11.5h1.5a2.5 2.5 0 0 1 0 5H17"/><text id="sess-cup-num" x="10" y="17" text-anchor="middle" font-size="7.5" font-weight="700" fill="var(--accent)" stroke="none" style="display:none"></text></svg>
+    <div class="header-left">
+      <button id="conn-status" type="button" aria-label="Open System Stats" title="Connected — open System Stats" data-action="open-system-stats"></button>
+      <span id="conn-status-text" class="sr-only" role="status" aria-live="polite">Connected</span>
+      <span class="control-row control-row-compact" id="logo" title="WebTun">
+        <svg class="logo-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="2" y="4" width="20" height="16" rx="2"/>
+          <polyline points="7 10 10 12.5 7 15"/>
+          <line x1="12" y1="15" x2="17" y2="15"/>
+        </svg><span>WebTun</span>
       </span>
-    </label>
-    <button class="icon-btn mobile-only-btn" id="mobile-search-btn" aria-label="Find in terminal" title="Find in terminal" data-action="toggle-term-search">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-    </button>
-    <button class="icon-btn" id="transfers-btn" aria-label="Transfers" title="Transfers — uploads, downloads, copy/move" aria-haspopup="dialog" aria-expanded="false" data-action="toggle-transfers-panel" style="display:none">
-      <svg class="tx-arrows" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="tx-up" d="M7 3v9"/><path class="tx-up" d="m4 6 3-3 3 3"/><path class="tx-down" d="M17 21v-9"/><path class="tx-down" d="m14 18 3 3 3-3"/><circle class="tx-pkt tx-p1" cx="7" cy="13" r="1.7" fill="currentColor" stroke="none"/><circle class="tx-pkt tx-p2" cx="17" cy="11" r="1.7" fill="currentColor" stroke="none"/></svg>
-      <span id="transfers-count" class="count-badge" aria-hidden="true">0</span>
-    </button>
-    <button class="icon-btn" id="sidebar-toggle" aria-label="Toggle sidebar" title="Toggle Explorer (Ctrl+B)" data-action="toggle-sidebar">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
-    </button>
-    <button class="icon-btn" id="system-stats-btn" aria-label="System Stats" title="System Stats" data-action="open-system-stats">
-      <svg id="sys-live-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="2.5" opacity="0.4"/><rect id="sys-ico-cpu" x="4.6" y="5.6" width="0" height="2.8" rx="1.4" stroke="none" style="fill:var(--accent)"/><rect x="3" y="14" width="18" height="6" rx="2.5" opacity="0.4"/><rect id="sys-ico-mem" x="4.6" y="15.6" width="0" height="2.8" rx="1.4" stroke="none" style="fill:var(--cyan)"/></svg>
-    </button>
-    <button class="icon-btn" id="more-btn" aria-label="More options" title="More options" data-action="toggle-more-menu">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg>
-    </button>
-    <button id="notif-btn" class="icon-btn" aria-label="Notifications" title="Notifications" aria-haspopup="dialog" aria-expanded="false" data-action="toggle-notif-panel">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-      <span id="notif-count" class="count-badge" aria-hidden="true">0</span>
-    </button>
-    <button id="settings-btn" class="icon-btn" aria-label="Settings" title="Settings" data-action="open-settings">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-    </button>
+      <span class="header-slash" aria-hidden="true">/</span>
+      <div class="header-host-group">
+        <button id="hostname-badge" data-action="open-ssh-panel" title="Active host — click to manage SSH & connections"><span id="hostname-label">—</span></button>
+        <button class="icon-btn" id="hosts-btn" data-action="open-hosts-modal" title="Servers — switch or manage remote WebTun hosts" aria-label="Servers">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="header-center">
+      <button class="header-palette-btn" data-action="open-finder" title="Command Palette & Quick Search (Ctrl+K or Ctrl+P)">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <span>Search commands, files, ports…</span>
+        <kbd>⌘K</kbd>
+      </button>
+    </div>
+    <div class="header-spacer"></div>
+    <div class="header-right">
+      <button class="icon-btn" id="security-alert-btn" aria-label="Security alert: unreviewed login" title="Unreviewed login — click to review sessions" data-action="open-security-review" style="display:none;color:var(--amber, #e5a50a)">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+        <span id="security-alert-count" class="count-badge" aria-hidden="true"></span>
+      </button>
+      <button class="icon-btn" id="transfers-btn" aria-label="Transfers" title="Transfers — uploads, downloads, copy/move" aria-haspopup="dialog" aria-expanded="false" data-action="toggle-transfers-panel" style="display:none">
+        <svg class="tx-arrows" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="tx-up" d="M7 3v9"/><path class="tx-up" d="m4 6 3-3 3 3"/><path class="tx-down" d="M17 21v-9"/><path class="tx-down" d="m14 18 3 3 3-3"/><circle class="tx-pkt tx-p1" cx="7" cy="13" r="1.7" fill="currentColor" stroke="none"/><circle class="tx-pkt tx-p2" cx="17" cy="11" r="1.7" fill="currentColor" stroke="none"/></svg>
+        <span id="transfers-count" class="count-badge" aria-hidden="true">0</span>
+      </button>
+      <label id="keep-awake-toggle" class="keep-awake" title="Keep Screen Awake">
+        <input type="checkbox" id="keep-awake-cb" aria-label="Keep screen awake" data-change-action="toggle-keep-awake">
+        <span class="awake-cup" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path class="steam s1" d="M7.5 8.5c-1.2-1.4 1.2-2.2 0-3.6"/><path class="steam s2" d="M11.5 8.5c-1.2-1.4 1.2-2.2 0-3.6"/><path class="steam s3" d="M15.5 8.5c-1.2-1.4 1.2-2.2 0-3.6"/><path d="M4 10.5h13V16a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4v-5.5z"/><path d="M17 11.5h1.5a2.5 2.5 0 0 1 0 5H17"/><text id="sess-cup-num" x="10" y="17" text-anchor="middle" font-size="7.5" font-weight="700" fill="var(--accent)" stroke="none" style="display:none"></text></svg>
+        </span>
+      </label>
+      <button class="icon-btn mobile-only-btn" id="mobile-search-btn" aria-label="Find in terminal" title="Find in terminal" data-action="toggle-term-search">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      </button>
+      <button id="notif-btn" class="icon-btn" aria-label="Notifications" title="Notifications" aria-haspopup="dialog" aria-expanded="false" data-action="toggle-notif-panel">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+        <span id="notif-count" class="count-badge" aria-hidden="true">0</span>
+      </button>
+      <button id="settings-btn" class="icon-btn" aria-label="Settings" title="Settings" data-action="open-settings">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
+      <button class="icon-btn" id="more-btn" aria-label="More options" title="Tools & workspace" data-action="toggle-more-menu">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
+      </button>
+    </div>
     <div id="upload-progress"><div id="upload-progress-bar"></div><span id="upload-progress-text"></span><button id="upload-cancel-btn" aria-label="Cancel upload" title="Cancel upload" data-action="cancel-upload">Cancel</button></div>
     <div id="transfers-livebar" aria-hidden="true"><div></div></div>
     <div id="transfers-panel" role="dialog" aria-label="File transfers">
@@ -163,63 +164,135 @@
 
   <!-- Main -->
   <div id="main">
-    <!-- Sidebar -->
-    <div id="sidebar" role="navigation" aria-label="File explorer">
-      <div id="sidebar-header" role="toolbar" aria-label="Explorer navigation and tools">
-        <div class="hdr-seg" role="group" aria-label="History navigation">
-          <button class="icon-btn" aria-label="Back" title="Back" data-action="navigate-back" id="back-btn">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+    <!-- Slim Left Activity Rail (Desktop) -->
+    <nav id="activity-rail" aria-label="Workspace panels">
+      <div class="rail-group" role="tablist" aria-orientation="vertical" aria-label="Side panel views">
+        <button id="rail-btn-files" class="rail-btn active" role="tab" aria-selected="true" aria-controls="rail-pane-files" data-rail="files" data-action="rail-select" title="Files & Bookmarks">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+        </button>
+        <button id="rail-btn-git" class="rail-btn" role="tab" aria-selected="false" aria-controls="rail-pane-git" data-rail="git" data-action="rail-select" title="Source Control (Git)">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg>
+          <span id="rail-git-badge" class="count-badge" aria-hidden="true"></span>
+        </button>
+        <button id="rail-btn-services" class="rail-btn" role="tab" aria-selected="false" aria-controls="rail-pane-services" data-rail="services" data-action="rail-select" title="Services & Containers">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+        </button>
+        <button id="rail-btn-snippets" class="rail-btn" role="tab" aria-selected="false" aria-controls="rail-pane-snippets" data-rail="snippets" data-action="rail-select" title="Snippets & Command History">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+        </button>
+      </div>
+      <div class="rail-spacer"></div>
+      <div class="rail-group rail-bottom">
+        <button class="rail-btn" data-action="open-ports-modal" title="Listening Ports" aria-label="Listening Ports">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><line x1="3" y1="12" x2="21" y2="12"/><path d="M12 3a14 14 0 0 1 3.6 9 14 14 0 0 1-3.6 9 14 14 0 0 1-3.6-9 14 14 0 0 1 3.6-9z"/></svg>
+        </button>
+        <button class="rail-btn" id="system-stats-btn" aria-label="System Stats" title="System Stats" data-action="open-system-stats">
+          <svg id="sys-live-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="2.5" opacity="0.45"/><rect id="sys-ico-cpu" x="4.6" y="5.6" width="0" height="2.8" rx="1.4" stroke="none" style="fill:var(--accent)"/><rect x="3" y="14" width="18" height="6" rx="2.5" opacity="0.45"/><rect id="sys-ico-mem" x="4.6" y="15.6" width="0" height="2.8" rx="1.4" stroke="none" style="fill:var(--cyan)"/></svg>
+        </button>
+        <button class="rail-btn" id="sidebar-toggle" aria-label="Toggle sidebar" title="Toggle Side Panel (Ctrl+B)" data-action="toggle-sidebar">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+        </button>
+      </div>
+    </nav>
+
+    <!-- Sidebar (hosts single-purpose panes controlled by Activity Rail) -->
+    <div id="sidebar" role="navigation" aria-label="Workspace side panel" data-active-pane="files">
+      <!-- Mobile switcher strip inside slide-over drawer -->
+      <div class="sidebar-mobile-rail" role="tablist" aria-label="Mobile side panel views">
+        <button class="mrail-btn active" role="tab" aria-selected="true" data-rail="files" data-action="rail-select">Files</button>
+        <button class="mrail-btn" role="tab" aria-selected="false" data-rail="git" data-action="rail-select">Git</button>
+        <button class="mrail-btn" role="tab" aria-selected="false" data-rail="services" data-action="rail-select">Services</button>
+        <button class="mrail-btn" role="tab" aria-selected="false" data-rail="snippets" data-action="rail-select">Snippets</button>
+      </div>
+
+      <!-- Pane 1: Files & Bookmarks -->
+      <div id="rail-pane-files" class="rail-pane active" role="tabpanel" aria-labelledby="rail-btn-files">
+        <div id="sidebar-header" role="toolbar" aria-label="Explorer navigation and tools">
+          <div class="hdr-seg" role="group" aria-label="History navigation">
+            <button class="icon-btn" aria-label="Back" title="Back" data-action="navigate-back" id="back-btn">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+            </button>
+            <button class="icon-btn" aria-label="Forward" title="Forward" data-action="navigate-forward" id="fwd-btn">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+            </button>
+          </div>
+          <button class="icon-btn" aria-label="Go to terminal directory" title="Go to terminal directory" data-action="go-to-terminal-dir" id="term-dir-btn">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
           </button>
-          <button class="icon-btn" aria-label="Forward" title="Forward" data-action="navigate-forward" id="fwd-btn">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+          <span class="hdr-sep" aria-hidden="true"></span>
+          <button class="icon-btn" aria-label="Go up" title="Go up" data-action="navigate-up">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+          </button>
+          <button class="icon-btn" aria-label="Search file contents" title="Search file contents" data-action="open-content-search">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/><path d="M8 11h6M11 8v6"/></svg>
+          </button>
+          <button id="file-select-toggle" class="icon-btn" aria-label="Toggle select mode" title="Toggle select mode" aria-pressed="false" data-action="toggle-select-mode">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><polyline points="9 12 11 14 15 10"/></svg>
+          </button>
+          <button class="icon-btn" aria-label="Refresh files" title="Refresh files" data-action="refresh-files" id="refresh-btn">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
           </button>
         </div>
-        <button class="icon-btn" aria-label="Go to terminal directory" title="Go to terminal directory" data-action="go-to-terminal-dir" id="term-dir-btn">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
-        </button>
-        <span class="hdr-sep" aria-hidden="true"></span>
-        <button class="icon-btn" aria-label="Go up" title="Go up" data-action="navigate-up">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
-        </button>
-        <button class="icon-btn" aria-label="Search file contents" title="Search file contents" data-action="open-content-search">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/><path d="M8 11h6M11 8v6"/></svg>
-        </button>
-        <button id="file-select-toggle" class="icon-btn" aria-label="Toggle select mode" title="Toggle select mode" aria-pressed="false" data-action="toggle-select-mode">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><polyline points="9 12 11 14 15 10"/></svg>
-        </button>
-        <button class="icon-btn" aria-label="Refresh files" title="Refresh files" data-action="refresh-files" id="refresh-btn">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
-        </button>
-      </div>
-      <div id="path-bar">
-        <button id="explorer-full-path" type="button" aria-label="Edit directory path" title="Edit directory path" data-action="enter-path-edit">/</button>
-        <input id="path-input" type="text" placeholder="Path…" aria-label="File path" spellcheck="false" autocapitalize="off" autocomplete="off" style="display:none">
-        <button class="icon-btn" id="path-edit-btn" aria-label="Edit path" title="Edit path (type any path, Enter to go)" data-action="enter-path-edit">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/></svg>
-        </button>
-      </div>
-      <div id="explorer-body">
-      <div id="file-list-wrap" aria-busy="false">
-        <div id="ptr-indicator" aria-hidden="true">
-          <span class="ptr-arrow"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg></span>
-          <span class="ptr-text">Pull to refresh</span>
+        <div id="path-bar">
+          <button id="explorer-full-path" type="button" aria-label="Edit directory path" title="Edit directory path" data-action="enter-path-edit">/</button>
+          <input id="path-input" type="text" placeholder="Path…" aria-label="File path" spellcheck="false" autocapitalize="off" autocomplete="off" style="display:none">
+          <button class="icon-btn" id="path-edit-btn" aria-label="Edit path" title="Edit path (type any path, Enter to go)" data-action="enter-path-edit">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/></svg>
+          </button>
         </div>
-        <div id="file-list"></div>
+        <div id="explorer-body">
+          <div id="file-list-wrap" aria-busy="false">
+            <div id="ptr-indicator" aria-hidden="true">
+              <span class="ptr-arrow"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg></span>
+              <span class="ptr-text">Pull to refresh</span>
+            </div>
+            <div id="file-list"></div>
+          </div>
+          <div id="select-actions" role="group" aria-label="Selected file actions" style="display:none">
+            <span id="select-count" role="status" aria-live="polite"></span>
+            <button class="sidebar-action-btn" id="select-all-btn" data-action="select-all-files">Select All</button>
+            <button class="sidebar-action-btn" id="select-copy-btn" data-action="copy-selected" disabled>Copy</button>
+            <button class="sidebar-action-btn" id="select-cut-btn" data-action="cut-selected" disabled>Cut</button>
+            <button class="sidebar-action-btn" id="select-zip-btn" data-action="zip-selected" disabled>Zip</button>
+            <button class="sidebar-action-btn" id="select-delete-btn" data-action="delete-selected" disabled>Delete</button>
+            <button class="sidebar-action-btn" id="select-download-btn" data-action="download-selected" disabled>Download</button>
+            <button class="sidebar-action-btn" data-action="exit-file-select-mode">Cancel</button>
+          </div>
+          <div id="bookmarks-header" role="button" tabindex="0" title="Hover to peek • click to pin" aria-expanded="true" aria-controls="bookmarks-list" data-action="toggle-bookmarks" data-keydown-action="toggle-bookmarks"><span class="bm-head-ico" aria-hidden="true"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg></span>Bookmarks <span id="bm-count"></span><span class="bm-chev" aria-hidden="true"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg></span></div>
+          <div id="bookmarks-list"><div class="bm-inner" id="bookmarks-inner"></div></div>
+        </div><!-- explorer-body -->
+        <div id="sidebar-footer" role="toolbar" aria-label="File actions">
+          <button class="icon-btn" data-action="bookmark-current-dir" title="Bookmark current directory" aria-label="Bookmark current directory">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+          </button>
+          <button class="icon-btn" data-action="upload-files" title="Upload files" aria-label="Upload files">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          </button>
+          <button class="icon-btn" id="upload-folder-btn" data-action="upload-folder" title="Upload folder" aria-label="Upload folder">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><polyline points="15 13 12 10 9 13"/><line x1="12" y1="10" x2="12" y2="17"/></svg>
+          </button>
+          <button class="icon-btn" data-action="new-folder" title="New folder" aria-label="New folder">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>
+          </button>
+          <button class="icon-btn" data-action="new-file" title="New file" aria-label="New file">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
+          </button>
+          <button class="icon-btn" id="footer-paste-btn" data-action="paste-from-clipboard" title="Paste" aria-label="Paste" style="display:none">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="14" y="2" width="8" height="8" rx="2"/><path d="M16 14H8M8 18h8"/><path d="M5 4h4"/><rect x="2" y="6" width="16" height="16" rx="2"/></svg>
+          </button>
+        </div>
       </div>
-      <div id="select-actions" role="group" aria-label="Selected file actions" style="display:none">
-        <span id="select-count" role="status" aria-live="polite"></span>
-        <button class="sidebar-action-btn" id="select-all-btn" data-action="select-all-files">Select All</button>
-        <button class="sidebar-action-btn" id="select-copy-btn" data-action="copy-selected" disabled>Copy</button>
-        <button class="sidebar-action-btn" id="select-cut-btn" data-action="cut-selected" disabled>Cut</button>
-        <button class="sidebar-action-btn" id="select-zip-btn" data-action="zip-selected" disabled>Zip</button>
-        <button class="sidebar-action-btn" id="select-delete-btn" data-action="delete-selected" disabled>Delete</button>
-        <button class="sidebar-action-btn" id="select-download-btn" data-action="download-selected" disabled>Download</button>
-        <button class="sidebar-action-btn" data-action="exit-file-select-mode">Cancel</button>
-      </div>
-      <div id="bookmarks-header" role="button" tabindex="0" title="Hover to peek • click to pin" aria-expanded="true" aria-controls="bookmarks-list" data-action="toggle-bookmarks" data-keydown-action="toggle-bookmarks"><span class="bm-head-ico" aria-hidden="true"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg></span>Bookmarks <span id="bm-count"></span><span class="bm-chev" aria-hidden="true"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg></span></div>
-      <div id="bookmarks-list"><div class="bm-inner" id="bookmarks-inner"></div></div>
-      <div id="git-section" style="display:none">
-        <div id="git-header" role="button" tabindex="0" aria-expanded="true" aria-controls="git-panel" data-action="toggle-git-panel" data-keydown-action="toggle-git-panel"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg> Git <select id="git-branch-sel" title="Switch branch" aria-label="Switch branch" data-action="focus-workspace" data-keydown-action="focus-workspace" data-change-action="git-switch-branch"></select><button id="git-branch-add" title="New branch" aria-label="New branch" data-action="git-branch-new">+</button><span id="git-sync" style="font-size:10px"></span><span id="git-count" style="margin-left:auto;font-size:10px"></span></div>
+
+      <!-- Pane 2: Dedicated Source Control (Git) -->
+      <div id="rail-pane-git" class="rail-pane" role="tabpanel" aria-labelledby="rail-btn-git">
+        <div class="rail-pane-header">
+          <span class="rail-pane-title">Source Control</span>
+          <button class="icon-btn" data-action="refresh-git-panel" title="Refresh git status" aria-label="Refresh git status">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+          </button>
+        </div>
+        <div id="git-section" style="display:none">
+          <div id="git-header" role="button" tabindex="0" aria-expanded="true" aria-controls="git-panel" data-action="toggle-git-panel" data-keydown-action="toggle-git-panel"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg> Git <select id="git-branch-sel" title="Switch branch" aria-label="Switch branch" data-action="focus-workspace" data-keydown-action="focus-workspace" data-change-action="git-switch-branch"></select><button id="git-branch-add" title="New branch" aria-label="New branch" data-action="git-branch-new">+</button><span id="git-sync" style="font-size:10px"></span><span id="git-count" style="margin-left:auto;font-size:10px"></span></div>
         <div id="git-newbranch-row" style="display:none">
           <input id="git-newbranch-input" type="text" placeholder="new-branch-name" aria-label="New branch name" maxlength="100">
           <button class="sidebar-action-btn" data-action="git-branch-create">Create</button>
@@ -307,28 +380,57 @@
             <button class="sidebar-action-btn" id="git-adv-toggle" data-action="toggle-git-advanced" aria-expanded="false" title="Show rarely-used git actions">Show advanced…</button>
           </div>
         </div>
+        </div>
+        <div id="git-disabled-note" class="rail-pane-empty" style="display:none">
+          Git panel is disabled. Enable it in Settings → Features.
+        </div>
       </div>
-      </div><!-- explorer-body -->
-      <div id="sidebar-footer" role="toolbar" aria-label="File actions">
-        <button class="icon-btn" data-action="bookmark-current-dir" title="Bookmark current directory" aria-label="Bookmark current directory">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
-        </button>
-        <button class="icon-btn" data-action="upload-files" title="Upload files" aria-label="Upload files">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-        </button>
-        <button class="icon-btn" id="upload-folder-btn" data-action="upload-folder" title="Upload folder" aria-label="Upload folder">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><polyline points="15 13 12 10 9 13"/><line x1="12" y1="10" x2="12" y2="17"/></svg>
-        </button>
-        <button class="icon-btn" data-action="new-folder" title="New folder" aria-label="New folder">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>
-        </button>
-        <button class="icon-btn" data-action="new-file" title="New file" aria-label="New file">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
-        </button>
-        <button class="icon-btn" id="footer-paste-btn" data-action="paste-from-clipboard" title="Paste" aria-label="Paste" style="display:none">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="14" y="2" width="8" height="8" rx="2"/><path d="M16 14H8M8 18h8"/><path d="M5 4h4"/><rect x="2" y="6" width="16" height="16" rx="2"/></svg>
-        </button>
+
+      <!-- Pane 3: Dedicated Services & Containers -->
+      <div id="rail-pane-services" class="rail-pane" role="tabpanel" aria-labelledby="rail-btn-services">
+        <div class="rail-pane-header">
+          <span class="rail-pane-title">Services</span>
+          <div class="rail-pane-actions">
+            <button class="icon-btn" data-action="svc-refresh" title="Refresh services" aria-label="Refresh services">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+            </button>
+            <button class="icon-btn" data-action="open-services-panel" title="Expand Services modal" aria-label="Expand Services modal">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="rail-subtabs" role="tablist" aria-label="Service source">
+          <button class="rail-subtab active" role="tab" aria-selected="true" data-action="svc-switch-tab" data-svc-tab="containers">Containers</button>
+          <button class="rail-subtab" role="tab" aria-selected="false" data-action="svc-switch-tab" data-svc-tab="systemd-user">User</button>
+          <button class="rail-subtab" role="tab" aria-selected="false" data-action="svc-switch-tab" data-svc-tab="systemd-system">System</button>
+        </div>
+        <div class="rail-filter-wrap">
+          <input type="search" id="rail-services-filter" placeholder="Filter services…" aria-label="Filter services" autocomplete="off" data-input-action="rail-svc-filter">
+        </div>
+        <div id="rail-services-meta" class="rail-pane-meta"></div>
+        <div id="rail-services-list" class="rail-pane-scroll"></div>
       </div>
+
+      <!-- Pane 4: Dedicated Snippets & Command History -->
+      <div id="rail-pane-snippets" class="rail-pane" role="tabpanel" aria-labelledby="rail-btn-snippets">
+        <div class="rail-pane-header">
+          <span class="rail-pane-title">Snippets</span>
+          <div class="rail-pane-actions">
+            <button class="icon-btn" data-action="toggle-cmd-lib" title="Manage / Add Snippets" aria-label="Manage Snippets">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="rail-subtabs" role="tablist" aria-label="Snippet view">
+          <button class="rail-subtab active" id="rail-snip-tab-lib" role="tab" aria-selected="true" data-action="rail-snip-tab" data-snip-tab="library">Library</button>
+          <button class="rail-subtab" id="rail-snip-tab-hist" role="tab" aria-selected="false" data-action="rail-snip-tab" data-snip-tab="history">History</button>
+        </div>
+        <div class="rail-filter-wrap">
+          <input type="search" id="rail-snippets-filter" placeholder="Search snippets or history…" aria-label="Filter snippets" autocomplete="off" data-input-action="rail-snip-filter">
+        </div>
+        <div id="rail-snippets-list" class="rail-pane-scroll"></div>
+      </div>
+
       <div class="sidebar-resize-handle" title="Drag to resize sidebar"></div>
     </div>
 
@@ -349,15 +451,34 @@
         <button id="new-tab-btn" data-action="new-tab" title="New terminal (right-click for more)" aria-label="New terminal" aria-haspopup="menu">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
         </button>
-        <button id="new-preview-btn" data-action="new-preview-prompt" title="New app preview" aria-label="New app preview">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
-        </button>
-        <button id="ssh-toggle" data-action="open-ssh-panel" title="SSH Access — on-demand keys for Termius & ssh" aria-label="SSH Access" aria-haspopup="dialog">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
-        </button>
-        <button id="broadcast-toggle-btn" class="tab-nav-btn" data-action="toggle-broadcast-input" title="Broadcast input to all terminals" aria-label="Broadcast input to all terminals">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"/></svg>
-        </button>
+        <div class="tab-more-wrap">
+          <button id="tab-more-btn" class="tab-nav-btn" data-action="toggle-tab-more-menu" title="Preview, SSH & broadcast" aria-label="More tab actions" aria-haspopup="menu" aria-expanded="false">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          <div id="tab-more-menu" class="popover-menu" role="menu" aria-label="Tab actions">
+            <button id="new-preview-btn" class="pm-item" role="menuitem" data-action="new-preview-prompt">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+              <span>New App Preview</span>
+            </button>
+            <button id="ssh-toggle" class="pm-item" role="menuitem" data-action="open-ssh-panel" title="SSH Access — on-demand keys for Termius & ssh" aria-haspopup="dialog">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+              <span>SSH Access</span>
+            </button>
+            <button id="broadcast-toggle-btn" class="pm-item" role="menuitem" data-action="toggle-broadcast-input" title="Broadcast input to all terminals">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"/></svg>
+              <span>Broadcast Input</span>
+            </button>
+            <div class="pm-sep" role="separator"></div>
+            <button class="pm-item" role="menuitem" data-action="close-more-menu-4" data-more-item="tiles">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+              <span>Toggle Tiles</span>
+            </button>
+            <button class="pm-item" role="menuitem" data-action="open-terminal-sessions-modal">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+              <span>All Sessions…</span>
+            </button>
+          </div>
+        </div>
         <button id="tab-scroll-right" class="tab-nav-btn" data-action="scroll-tab-bar-2" title="Scroll tabs right" aria-label="Scroll tabs right" style="display:none">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
         </button>
@@ -501,32 +622,47 @@
             <span id="editor-cursor-pos" class="editor-cursor-pos" data-action="toggle-editor-find" title="Cursor position (click to Go to Line)">Ln 1, Col 1</span>
             <button class="btn btn-ghost btn-compact" id="editor-csv-btn" style="display:none" data-action="open-csv-grid-view" title="Open as interactive table">Table View</button>
             <button class="btn btn-ghost btn-compact" id="editor-tail-btn" style="display:none" data-action="toggle-editor-tail" title="Stream live file updates (tail -f)">Live Tail</button>
-            <button class="icon-btn" id="editor-find-btn" aria-label="Find and replace" title="Find / Replace / Go to Line (Ctrl+F)" data-action="toggle-editor-find">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            </button>
-            <button class="icon-btn" id="editor-wrap-btn" aria-label="Toggle word wrap" aria-pressed="false" title="Toggle word wrap" data-action="toggle-editor-wrap">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M3 12h15a3 3 0 1 1 0 6h-4"/><polyline points="16 16 14 18 16 20"/><path d="M3 18h7"/></svg>
-            </button>
-            <button class="icon-btn" id="editor-reload-btn" aria-label="Reload file from disk" title="Reload file from disk" data-action="reload-editor-file">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
-            </button>
-            <button class="icon-btn" id="editor-history-btn" aria-label="File Git History" title="File Git History" data-action="open-file-git-history">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-            </button>
             <button class="btn btn-compact" id="md-preview-toggle" style="display:none" aria-pressed="false" data-action="toggle-md-preview"><svg class="pm-ico pm-ico-preview" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg><svg class="pm-ico pm-ico-edit" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg><span class="pm-label">Preview</span></button>
             <button class="icon-btn" id="preview-refresh-btn" aria-label="Refresh preview" title="Refresh preview (Ctrl+Shift+R)" data-action="refresh-preview" style="display:none">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
             </button>
             <button class="btn btn-ghost btn-compact" id="html-full-toggle" style="display:none" aria-pressed="false" title="Full preview — run this file's scripts in an isolated frame (no access to the app)" data-action="toggle-full-html-preview">Full</button>
-            <button class="icon-btn active" id="editor-split-toggle" aria-label="Toggle split orientation" data-action="toggle-editor-split" title="Switch to horizontal split">
-              <svg id="split-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="12" x2="21" y2="12"/></svg>
-            </button>
-            <button class="icon-btn" id="editor-fullscreen-toggle" aria-label="Fullscreen" title="Fullscreen (F11)" data-action="toggle-editor-fullscreen">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
-            </button>
-            <button class="icon-btn" id="editor-tab-toggle" aria-label="Open in a tab" title="Open in a tab — keep it alongside your terminals" data-action="open-editor-as-tab">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="8" width="18" height="13" rx="2"/><path d="M8 8V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v3"/><line x1="9" y1="21" x2="9" y2="3"/></svg>
-            </button>
+            <div class="editor-more-wrap">
+              <button class="icon-btn" id="editor-more-btn" aria-label="Editor view options" title="Find, wrap, split & more" aria-haspopup="menu" aria-expanded="false" data-action="toggle-editor-more-menu">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
+              </button>
+              <div id="editor-more-menu" class="popover-menu" role="menu" aria-label="Editor options">
+                <button class="pm-item" id="editor-find-btn" role="menuitem" title="Find / Replace / Go to Line (Ctrl+F)" data-action="toggle-editor-find">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                  <span>Find &amp; Replace</span>
+                </button>
+                <button class="pm-item" id="editor-wrap-btn" role="menuitem" aria-pressed="false" title="Toggle word wrap" data-action="toggle-editor-wrap">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M3 12h15a3 3 0 1 1 0 6h-4"/><polyline points="16 16 14 18 16 20"/><path d="M3 18h7"/></svg>
+                  <span>Word Wrap</span>
+                </button>
+                <button class="pm-item" id="editor-reload-btn" role="menuitem" title="Reload file from disk" data-action="reload-editor-file">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                  <span>Reload from Disk</span>
+                </button>
+                <button class="pm-item" id="editor-history-btn" role="menuitem" title="File Git History" data-action="open-file-git-history">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                  <span>File Git History</span>
+                </button>
+                <div class="pm-sep" role="separator"></div>
+                <button class="pm-item active" id="editor-split-toggle" role="menuitem" data-action="toggle-editor-split" title="Switch split orientation">
+                  <svg id="split-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="12" x2="21" y2="12"/></svg>
+                  <span>Toggle Split Layout</span>
+                </button>
+                <button class="pm-item" id="editor-fullscreen-toggle" role="menuitem" title="Fullscreen (F11)" data-action="toggle-editor-fullscreen">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+                  <span>Fullscreen</span>
+                </button>
+                <button class="pm-item" id="editor-tab-toggle" role="menuitem" title="Open in a tab — keep it alongside your terminals" data-action="open-editor-as-tab">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="8" width="18" height="13" rx="2"/><path d="M8 8V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v3"/><line x1="9" y1="21" x2="9" y2="3"/></svg>
+                  <span>Open in Tab</span>
+                </button>
+              </div>
+            </div>
             <button class="btn btn-primary" id="editor-save-btn" style="height:26px;padding:0 12px;font-size:12px" data-action="save-file">Save</button>
           </div>
           <!-- Editor Find / Replace / Go-to-Line Subbar -->
@@ -718,22 +854,55 @@
       </div>
     </div>
 
-    <!-- Settings Panel -->
+    <!-- Settings Modal (Centered with Left Category Sidebar) -->
     <div id="settings-panel" role="dialog" aria-labelledby="settings-title" aria-hidden="true" inert>
       <div class="settings-panel-header">
-        <div><h2 id="settings-title">Settings</h2><p class="settings-intro">Appearance, terminal and access</p></div>
+        <div><h2 id="settings-title">Settings</h2><p class="settings-intro">Appearance, terminal, tunnels and access</p></div>
         <button class="icon-btn" data-action="close-settings" title="Close settings" aria-label="Close settings">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
-      <div class="settings-panel-tools">
-        <div id="settings-search-wrap">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-          <input id="settings-search" type="search" placeholder="Search settings…" aria-label="Search settings" autocomplete="off">
-        </div>
-      </div>
-      <div class="settings-panel-body">
-        <div id="settings-no-match" role="status">No settings match your search. Try a section name or setting.</div>
+      <div class="settings-modal-shell">
+        <aside class="settings-nav-pane" aria-label="Settings categories">
+          <div class="settings-panel-tools">
+            <div id="settings-search-wrap">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+              <input id="settings-search" type="search" placeholder="Search settings…" aria-label="Search settings" autocomplete="off">
+            </div>
+          </div>
+          <nav id="settings-nav" role="tablist" aria-orientation="vertical" aria-label="Settings sections">
+            <button type="button" class="settings-nav-item active" role="tab" aria-selected="true" data-settings-cat="security" data-action="select-settings-category">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+              <span>Security &amp; Access</span>
+            </button>
+            <button type="button" class="settings-nav-item" role="tab" aria-selected="false" data-settings-cat="appearance" data-action="select-settings-category">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/></svg>
+              <span>Appearance</span>
+            </button>
+            <button type="button" class="settings-nav-item" role="tab" aria-selected="false" data-settings-cat="terminal" data-action="select-settings-category">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+              <span>Terminal</span>
+            </button>
+            <button type="button" class="settings-nav-item" role="tab" aria-selected="false" data-settings-cat="interface" data-action="select-settings-category">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="7" cy="18" r="2"/></svg>
+              <span>Interface</span>
+            </button>
+            <button type="button" class="settings-nav-item" role="tab" aria-selected="false" data-settings-cat="features" data-action="select-settings-category">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg>
+              <span>Features</span>
+            </button>
+            <button type="button" class="settings-nav-item" role="tab" aria-selected="false" data-settings-cat="tunnel" data-action="select-settings-category">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg>
+              <span>Tunnels</span>
+            </button>
+            <button type="button" class="settings-nav-item" role="tab" aria-selected="false" data-settings-cat="system" data-action="select-settings-category">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+              <span>System &amp; About</span>
+            </button>
+          </nav>
+        </aside>
+        <div class="settings-panel-body">
+          <div id="settings-no-match" role="status">No settings match your search. Try a section name or setting.</div>
         <div class="settings-section" data-sec="security">
           <h3>Security <span class="sec-status" id="sec-pin-status">…</span></h3>
           <div class="setting-row">
@@ -1075,6 +1244,7 @@
           </div>
         </div>
       </div>
+      </div><!-- settings-modal-shell -->
     </div>
   </div>
 

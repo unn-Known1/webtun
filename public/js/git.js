@@ -74,6 +74,8 @@ async function _refreshGitPanelInner(section, dir, manual) {
     document.getElementById('git-init-row').style.display = '';
     document.getElementById('git-count').textContent = '';
     document.getElementById('git-sync').textContent = '';
+    const rBadge = document.getElementById('rail-git-badge');
+    if (rBadge) { rBadge.textContent = ''; rBadge.classList.remove('show'); }
     return;
   }
   gitRepo = true; gitRoot = st.root;
@@ -340,6 +342,11 @@ function gitGroupStats(list) {
 }
 function renderGitCount(total, added, deleted) {
   const el = document.getElementById('git-count');
+  const rBadge = document.getElementById('rail-git-badge');
+  if (rBadge) {
+    rBadge.textContent = total > 0 ? (total > 99 ? '99+' : String(total)) : '';
+    rBadge.classList.toggle('show', total > 0);
+  }
   if (!el) return;
   el.innerHTML = '';
   if (!total) return;

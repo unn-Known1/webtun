@@ -132,12 +132,26 @@
 }
 [data-theme="light"] {
   color-scheme: light;
-  --bg: #f9f9fb; --bg2: #eeeef2; --bg3: #e2e2e8; --bg4: #d5d5de;
-  --border: #c8c8d4; --fg: #1f1f30;   --fg2: #2b2b45; --fg3: #5d5d78;
-  --accent: #304caa; --accent2: #69409e; --green: #28691d;
-  --red: #9a1938; --yellow: #805600; --cyan: #155c73;
-  --amber: #8a5200; /* 4.95:1 on --bg3, clears AA for the 11px "changed on disk" text */
-  --shadow-color: rgba(0,0,0,0.12);
+  --bg0: #ffffff;
+  --bg: #ffffff;
+  --bg1: #fafafa;
+  --bg2: #fafafa;
+  --bg3: #f4f4f5;
+  --bg4: #e4e4e7;
+  --border: #e4e4e7;
+  --fg0: #09090b;
+  --fg: #09090b;
+  --fg1: #18181b;
+  --fg2: #52525b;
+  --fg3: #5c5c66;
+  --accent: #18181b;
+  --accent2: #3f3f46;
+  --green: #15803d;
+  --red: #b91c1c;
+  --yellow: #a16207;
+  --cyan: #0e7490;
+  --amber: #a16207;
+  --shadow-color: rgba(9, 9, 11, 0.08);
 }
 [data-theme="catppuccin-latte"] {
   color-scheme: light;
@@ -4710,4 +4724,923 @@ body.role-viewer #editor-save-btn {
     min-height: 28px;
   }
 }
+
+/* ═══════════════════════════════════════════════════════
+   CRISP MONOCHROME WORKBENCH (Linear / Vercel Minimalism)
+   ═══════════════════════════════════════════════════════ */
+
+/* Tabular numeral discipline across metrics, counters, ports, and cursors */
+.count-badge,
+.sys-val,
+.sys-sub,
+.lp-pulse,
+.port-num,
+#editor-cursor-pos,
+#git-count,
+#git-sync,
+.git-stats,
+.tx-pct,
+.cmd-tab-badge {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── 1. Three-Zone Minimal Top Bar ── */
+#header {
+  height: calc(40px + env(safe-area-inset-top, 0px));
+  min-height: calc(40px + env(safe-area-inset-top, 0px));
+  padding: env(safe-area-inset-top, 0px) calc(10px + env(safe-area-inset-right, 0px)) 0 calc(10px + env(safe-area-inset-left, 0px));
+  gap: 10px;
+  background: var(--bg2);
+  border-bottom: 1px solid var(--border);
+}
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-shrink: 1;
+}
+.header-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.header-spacer {
+  display: none;
+}
+.header-slash {
+  color: var(--border);
+  font-size: 14px;
+  font-weight: 400;
+  user-select: none;
+  flex-shrink: 0;
+}
+.header-host-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  max-width: 240px;
+}
+#logo {
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  padding: 0 2px;
+  gap: 7px;
+}
+.logo-mark {
+  color: var(--fg);
+}
+#hostname-badge {
+  display: inline-flex;
+  align-items: center;
+  max-width: 190px;
+  min-width: 0;
+  padding: 3px 6px;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--fg2);
+  font-family: var(--font);
+  font-size: var(--fs-ui);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+#hostname-badge:hover {
+  background: var(--bg3);
+  color: var(--fg);
+}
+#hostname-label {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#hosts-btn {
+  width: 24px !important;
+  height: 24px !important;
+  min-width: 24px !important;
+  min-height: 24px !important;
+  color: var(--fg3);
+}
+#hosts-btn:hover {
+  color: var(--fg);
+}
+.header-palette-btn {
+  margin-left: 0;
+  width: min(320px, 100%);
+  height: 28px;
+  padding: 0 10px;
+  justify-content: space-between;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--fg3);
+  font-size: var(--fs-ui);
+  transition: border-color var(--transition-fast), color var(--transition-fast), background var(--transition-fast);
+}
+.header-palette-btn span {
+  flex: 1;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.header-palette-btn:hover {
+  background: var(--bg);
+  border-color: var(--fg3);
+  color: var(--fg);
+  transform: none;
+}
+.header-palette-btn kbd {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  color: var(--fg3);
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: var(--radius-sm);
+}
+#header .icon-btn,
+#header .keep-awake {
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  min-height: 30px;
+  border-radius: var(--radius);
+}
+#header .icon-btn:hover,
+#header .keep-awake:hover {
+  background: var(--bg3);
+  color: var(--fg);
+}
+#conn-status {
+  box-shadow: none;
+  animation: none;
+}
+
+/* ── 2. Slim Left Activity Rail & Single-Purpose Sidebar Panes ── */
+#activity-rail {
+  width: 48px;
+  flex-shrink: 0;
+  background: var(--bg2);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 8px 0;
+  gap: 4px;
+  z-index: 6;
+}
+.rail-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+}
+.rail-spacer {
+  flex: 1;
+}
+.rail-btn {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--fg3);
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+}
+.rail-btn:hover {
+  background: var(--bg3);
+  color: var(--fg);
+}
+.rail-btn.active {
+  background: var(--bg);
+  color: var(--fg);
+  border-color: var(--border);
+}
+.rail-btn.is-muted {
+  opacity: 0.45;
+}
+.rail-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+#rail-git-badge {
+  top: 1px;
+  right: 1px;
+  min-width: 14px;
+  height: 14px;
+  line-height: 14px;
+  padding: 0 3px;
+  font-size: 9.5px;
+  display: none;
+}
+#rail-git-badge.show {
+  display: block;
+}
+
+/* Mobile switcher bar inside slide-over sidebar (hidden on desktop) */
+.sidebar-mobile-rail {
+  display: none;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  padding: 8px;
+  background: var(--bg2);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.mrail-btn {
+  height: 34px;
+  border-radius: var(--radius);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--fg2);
+  font-family: var(--font-ui);
+  font-size: var(--fs-ui);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+}
+.mrail-btn.active {
+  background: var(--bg);
+  color: var(--fg);
+  border-color: var(--border);
+  font-weight: 600;
+}
+
+/* Single-purpose rail panes inside #sidebar */
+.rail-pane {
+  display: none;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.rail-pane.active {
+  display: flex;
+}
+.rail-pane-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 36px;
+  padding: 0 10px 0 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg2);
+  flex-shrink: 0;
+}
+.rail-pane-title {
+  font-size: var(--fs-ui);
+  font-weight: 600;
+  color: var(--fg);
+  letter-spacing: -0.01em;
+}
+.rail-pane-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.rail-pane-header .icon-btn {
+  width: 26px;
+  height: 26px;
+  min-width: 26px;
+  min-height: 26px;
+}
+.rail-subtabs {
+  display: flex;
+  gap: 4px;
+  padding: 6px 8px;
+  background: var(--bg2);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.rail-subtab {
+  flex: 1;
+  height: 26px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--fg2);
+  font-family: var(--font-ui);
+  font-size: var(--fs-meta);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+}
+.rail-subtab:hover {
+  color: var(--fg);
+  background: var(--bg3);
+}
+.rail-subtab.active {
+  background: var(--bg);
+  color: var(--fg);
+  border-color: var(--border);
+  font-weight: 600;
+}
+.rail-filter-wrap {
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.rail-filter-wrap input {
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  font-size: var(--fs-ui);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--fg);
+}
+.rail-filter-wrap input:focus {
+  border-color: var(--fg3);
+  outline: none;
+}
+.rail-pane-meta {
+  padding: 6px 10px;
+  font-size: var(--fs-meta);
+  color: var(--fg3);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+.rail-pane-meta:empty {
+  display: none;
+}
+.rail-pane-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.rail-pane-empty {
+  padding: 20px 12px;
+  text-align: center;
+  font-size: var(--fs-ui);
+  color: var(--fg3);
+  line-height: 1.5;
+}
+
+/* Full-height Git Pane inside #rail-pane-git */
+#rail-pane-git #git-section {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-top: none;
+}
+#rail-pane-git #git-section[style*="display: none"],
+#rail-pane-git #git-section[style*="display:none"] {
+  display: none !important;
+}
+#rail-pane-git #git-panel {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+#rail-pane-git #git-panel.open {
+  max-height: none;
+}
+
+/* Compact Inline Service Rows inside Activity Rail */
+.svc-row-compact {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+.svc-row-compact .svc-actions {
+  justify-content: flex-start;
+}
+.svc-row-compact .svc-actions .btn.sm {
+  height: 24px;
+  padding: 0 7px;
+  font-size: var(--fs-meta);
+}
+
+/* Compact Inline Snippets Rows inside Activity Rail */
+.rail-snip-group {
+  padding: 8px 6px 3px;
+  font-size: var(--fs-meta);
+  font-weight: 600;
+  color: var(--fg3);
+  letter-spacing: -0.01em;
+}
+.rail-snip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+.rail-snip-row:hover {
+  background: var(--bg3);
+  border-color: var(--border);
+}
+.rail-snip-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rail-snip-name {
+  font-size: var(--fs-ui);
+  font-weight: 500;
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rail-snip-cmd {
+  font-family: var(--font);
+  font-size: var(--fs-meta);
+  color: var(--fg3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rail-snip-meta {
+  font-size: 10px;
+  color: var(--fg3);
+  font-variant-numeric: tabular-nums;
+}
+.rail-snip-run {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--fg);
+  font-size: var(--fs-meta);
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+  opacity: 0.85;
+  transition: background var(--transition-fast), opacity var(--transition-fast);
+}
+.rail-snip-run:hover {
+  background: var(--accent);
+  color: var(--bg);
+  border-color: var(--accent);
+  opacity: 1;
+}
+
+/* ── 3. Popover Menus (Tab Strip & Editor Header) ── */
+.tab-more-wrap,
+.editor-more-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.popover-menu {
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 0;
+  min-width: 196px;
+  padding: 4px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--shadow-color) 60%, transparent);
+  z-index: var(--z-menu);
+  display: none;
+  flex-direction: column;
+  gap: 1px;
+}
+.popover-menu.open {
+  display: flex;
+}
+.pm-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg);
+  font-family: var(--font-ui);
+  font-size: var(--fs-ui);
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+.pm-item:hover {
+  background: var(--bg3);
+}
+.pm-item.active {
+  color: var(--accent);
+  font-weight: 600;
+}
+.pm-item svg {
+  flex-shrink: 0;
+  color: var(--fg2);
+}
+.pm-item:hover svg,
+.pm-item.active svg {
+  color: currentColor;
+}
+.pm-sep {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--border);
+}
+
+/* Unclip editor header popover & clean filename truncation */
+#editor-header {
+  overflow: visible;
+  gap: 6px;
+  padding: 0 10px;
+}
+#editor-filename-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#editor-header #editor-save-btn {
+  order: 0;
+  margin-right: 0;
+}
+
+/* ── 4. Centered Settings Modal with Left Category Sidebar ── */
+#settings-panel {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  right: auto;
+  bottom: auto;
+  width: min(860px, calc(100vw - 48px));
+  height: min(640px, calc(100dvh - 64px));
+  max-width: calc(100vw - 24px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  box-shadow: 0 24px 64px color-mix(in srgb, var(--shadow-color) 70%, transparent);
+  transform: translate(-50%, -48%) scale(0.985);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 0.18s var(--ease-out), opacity 0.16s ease;
+  overflow: hidden;
+  z-index: var(--z-drawer);
+}
+#settings-panel.open {
+  transform: translate(-50%, -50%) scale(1);
+  opacity: 1;
+  pointer-events: auto;
+}
+#settings-panel .settings-panel-header {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+.settings-modal-shell {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.settings-nav-pane {
+  width: 224px;
+  flex-shrink: 0;
+  background: var(--bg2);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.settings-nav-pane .settings-panel-tools {
+  padding: 10px 10px 8px;
+  background: transparent;
+}
+#settings-nav {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.settings-nav-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--fg2);
+  font-family: var(--font-ui);
+  font-size: var(--fs-ui);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+}
+.settings-nav-item svg {
+  flex-shrink: 0;
+  color: var(--fg3);
+}
+.settings-nav-item:hover {
+  background: var(--bg3);
+  color: var(--fg);
+}
+.settings-nav-item.active {
+  background: var(--bg);
+  color: var(--fg);
+  border-color: var(--border);
+  font-weight: 600;
+}
+.settings-nav-item.active svg {
+  color: var(--fg);
+}
+#settings-panel .settings-panel-body {
+  flex: 1;
+  min-width: 0;
+  padding: 14px 20px 24px;
+  background: var(--bg);
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+#settings-panel .settings-section {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  margin-bottom: 10px;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+#settings-panel .settings-section h3 {
+  min-height: 40px;
+  padding: 8px 14px;
+  background: transparent;
+}
+#settings-panel .settings-section.open h3 {
+  background: var(--bg2);
+  border-bottom: 1px solid var(--border);
+}
+#settings-panel .settings-section-inner {
+  padding: 4px 14px;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+#settings-panel .settings-section.open .settings-section-inner {
+  padding-top: 6px;
+  padding-bottom: 10px;
+}
+#settings-panel .sec-status {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: var(--fg3);
+  font-weight: 500;
+}
+
+/* ── 5. Launchpad Calm Monochrome Redesign ── */
+#launchpad::before,
+#launchpad::after {
+  display: none;
+}
+.lp-inner {
+  width: min(680px, calc(100% - 40px));
+  padding: 40px 0 32px;
+}
+.lp-logo {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  color: var(--fg);
+  box-shadow: none;
+  margin-bottom: 12px;
+}
+.lp-title {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+.lp-tag {
+  color: var(--fg3);
+  font-size: var(--fs-ui);
+}
+.lp-host {
+  margin-top: 6px;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  color: var(--fg3);
+  font-size: var(--fs-meta);
+}
+.lp-vitals-item strong {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: var(--fs-meta);
+}
+.lp-new.btn {
+  max-width: 320px;
+  height: 38px;
+  font-size: var(--fs-body);
+  font-weight: 500;
+  border-radius: var(--radius);
+}
+.lp-quick {
+  max-width: 320px;
+}
+.lp-quick .btn {
+  height: 32px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+.lp-quick .btn:hover {
+  background: var(--bg2);
+}
+.lp-cols {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 20px;
+}
+.lp-card {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px 10px 10px;
+  box-shadow: none;
+}
+.lp-card h3 {
+  font-size: var(--fs-ui);
+  text-transform: none;
+  letter-spacing: -0.01em;
+  color: var(--fg2);
+  font-weight: 600;
+}
+
+/* Zero-pill quiet status tags across operational modals */
+.svc-badge {
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
+  text-transform: none;
+  font-size: var(--fs-meta);
+  font-weight: 600;
+}
+.svc-badge.ok { background: transparent; color: var(--green); }
+.svc-badge.stopped { background: transparent; color: var(--fg3); }
+.svc-badge.err { background: transparent; color: var(--red); }
+
+/* Crisp hairline modals */
+.overlay .modal {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  box-shadow: 0 20px 56px color-mix(in srgb, var(--shadow-color) 65%, transparent);
+}
+
+/* ── 6. Mobile Responsive Overrides (<= 768px) ── */
+@media (max-width: 768px) {
+  #activity-rail {
+    display: none !important;
+  }
+  .sidebar-mobile-rail {
+    display: grid;
+  }
+  .header-center {
+    display: none !important;
+  }
+  .header-spacer {
+    display: block;
+  }
+  .header-slash {
+    display: none;
+  }
+  #logo span {
+    display: none;
+  }
+  .header-host-group {
+    max-width: 136px;
+  }
+  #hostname-badge {
+    max-width: 100px;
+    padding: 3px 6px;
+    border-radius: var(--radius-sm);
+    background: var(--bg3);
+    border: 1px solid var(--border);
+  }
+  #hosts-btn {
+    width: 28px !important;
+    height: 28px !important;
+    min-width: 28px !important;
+    min-height: 28px !important;
+  }
+  #header .icon-btn,
+  #header .keep-awake {
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    min-height: 36px;
+  }
+  /* Full-screen responsive Settings sheet on mobile */
+  #settings-panel {
+    position: fixed;
+    inset: 0;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100vw;
+    max-width: 100vw;
+    height: var(--app-height, 100dvh);
+    border: none;
+    border-radius: 0;
+    transform: translateY(100%);
+    opacity: 1;
+    pointer-events: none;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    z-index: var(--z-sidebar);
+  }
+  #settings-panel.open {
+    transform: translateY(0);
+    pointer-events: auto;
+  }
+  .settings-modal-shell {
+    flex-direction: column;
+  }
+  .settings-nav-pane {
+    width: 100%;
+    flex-shrink: 0;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+  .settings-nav-pane .settings-panel-tools {
+    padding: 8px 12px 6px;
+  }
+  #settings-nav {
+    flex-direction: row;
+    overflow-x: auto;
+    padding: 0 12px 8px;
+    gap: 6px;
+    scrollbar-width: none;
+  }
+  #settings-nav::-webkit-scrollbar {
+    display: none;
+  }
+  .settings-nav-item {
+    width: auto;
+    flex-shrink: 0;
+    min-height: 36px;
+    padding: 6px 10px;
+  }
+  #settings-panel .settings-panel-body {
+    padding: 10px 12px 20px;
+  }
+  .lp-cols {
+    grid-template-columns: 1fr;
+  }
+}
+
 

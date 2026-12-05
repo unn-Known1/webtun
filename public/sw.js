@@ -1,4 +1,4 @@
-const CACHE = 'webtun-v62';
+const CACHE = 'webtun-v63';
 const PRECACHE = [
   '/',
   '/index.html',

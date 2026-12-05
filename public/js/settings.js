@@ -155,8 +155,10 @@ function applyGitSimple() {
   try { updateGitAdvToggle(); } catch {}
 }
 function toggleGitAdvanced() {
+  if (typeof selectRailPane === 'function') selectRailPane('git', { forceOpen: true });
   const panel = document.getElementById('git-panel');
   if (!panel) return;
+  panel.classList.add('open');
   panel.classList.toggle('show-rare');
   try { updateGitAdvToggle(); } catch {}
 }
@@ -193,8 +195,13 @@ function applySshEnabled() {
 }
 function applyGitEnabled() {
   const section = document.getElementById('git-section');
+  const note = document.getElementById('git-disabled-note');
+  const railBtn = document.getElementById('rail-btn-git');
+  const disabled = settings.gitEnabled === false;
+  if (note) note.style.display = disabled ? '' : 'none';
+  if (railBtn) railBtn.classList.toggle('is-muted', disabled);
   if (!section) return;
-  if (settings.gitEnabled === false) {
+  if (disabled) {
     section.style.display = 'none';
     return;
   }
@@ -206,7 +213,7 @@ function applyGitEnabled() {
 // excluded because these panels are its children. #header stays interactive
 // so the Settings toggle remains clickable while the panel is open (inert
 // subtrees swallow event targets and corrupt the outside-click dismiss).
-const BACKDROP_INERT_IDS = ['sidebar', 'content'];
+const BACKDROP_INERT_IDS = ['activity-rail', 'sidebar', 'content'];
 function setBackdropInert(on) {
   for (const id of BACKDROP_INERT_IDS) {
     const el = document.getElementById(id);
@@ -238,11 +245,7 @@ function openSettings(section) {
   const isOpen = panel.classList.contains('open');
   const focusSection = (sec) => {
     if (typeof sec !== 'string' || !sec) return;
-    const el = panel.querySelector(`.settings-section[data-sec="${sec}"]`);
-    if (!el) return;
-    el.classList.remove('collapsed');
-    el.querySelector('.settings-section-head')?.setAttribute('aria-expanded', 'true');
-    setTimeout(() => { try { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch {} }, 60);
+    selectSettingsCategory(sec);
   };
   if (isOpen && typeof section === 'string' && section) {
     focusSection(section);
@@ -394,6 +397,7 @@ function setupSettingsSections() {
       }
       try { safeStorage.setItem('wt-settings-sec-' + slug, String(open)); } catch {}
       apply();
+      if (open) syncSettingsNavActive(slug);
     };
     h3.addEventListener('click', toggle);
     h3.addEventListener('keydown', e => {
@@ -429,6 +433,43 @@ function setupSettingsSections() {
       if (e.key === 'Escape') { e.stopPropagation(); si.value = ''; filterSettings(''); si.blur(); }
     });
   }
+  // Sync initial active nav item to the first open section (defaults to security)
+  const firstOpen = document.querySelector('#settings-panel .settings-section.open[data-sec]');
+  syncSettingsNavActive(firstOpen ? firstOpen.dataset.sec : 'security');
+}
+
+function syncSettingsNavActive(cat) {
+  if (!cat) return;
+  document.querySelectorAll('#settings-nav .settings-nav-item').forEach(btn => {
+    const active = btn.dataset.settingsCat === cat;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+}
+
+function selectSettingsCategory(cat) {
+  if (!cat) return;
+  const panel = document.getElementById('settings-panel');
+  if (!panel) return;
+  // Clear active search so category selection works cleanly
+  const si = document.getElementById('settings-search');
+  if (si && si.value.trim()) {
+    si.value = '';
+    filterSettings('');
+  }
+  const target = panel.querySelector(`.settings-section[data-sec="${cat}"]`);
+  if (!target) return;
+  panel.querySelectorAll('.settings-section[data-sec]').forEach(sec => {
+    if (sec.hasAttribute('data-static')) return;
+    const isTarget = sec === target;
+    if (typeof sec._secSetOpen === 'function') sec._secSetOpen(isTarget);
+    else paintSettingsSection(sec, isTarget);
+    try { safeStorage.setItem('wt-settings-sec-' + sec.dataset.sec, String(isTarget)); } catch {}
+  });
+  syncSettingsNavActive(cat);
+  setTimeout(() => {
+    try { target.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch {}
+  }, 40);
 }
 // Pre-search expansion snapshot: filterSettings adds .open while matching,
 // so clearing must restore the exact prior states (not just persisted ones,
@@ -602,6 +643,136 @@ function applySidebarState() {
     if (mnavExplorer) mnavExplorer.classList.remove('active');
   }
   try { safeStorage.setItem('wt-sidebar-collapsed', String(!sidebarOpen)); } catch {}
+  try { syncActivityRailUI(); } catch {}
+}
+
+// ═══════════════════════════════════════════════════════
+// ACTIVITY RAIL (Files · Git · Services · Snippets)
+// ═══════════════════════════════════════════════════════
+const RAIL_PANES = ['files', 'git', 'services', 'snippets'];
+let activeRailPane = (() => {
+  try {
+    const v = safeStorage.getItem('wt-rail-pane');
+    if (RAIL_PANES.includes(v)) return v;
+  } catch {}
+  return 'files';
+})();
+
+function syncActivityRailUI() {
+  const sb = document.getElementById('sidebar');
+  if (sb) sb.dataset.activePane = activeRailPane;
+  document.querySelectorAll('#activity-rail .rail-btn[data-rail]').forEach(btn => {
+    const isSelected = btn.dataset.rail === activeRailPane;
+    btn.classList.toggle('active', isSelected && sidebarOpen);
+    btn.setAttribute('aria-selected', String(isSelected));
+  });
+  document.querySelectorAll('.sidebar-mobile-rail .mrail-btn[data-rail]').forEach(btn => {
+    const isSelected = btn.dataset.rail === activeRailPane;
+    btn.classList.toggle('active', isSelected);
+    btn.setAttribute('aria-selected', String(isSelected));
+  });
+  RAIL_PANES.forEach(p => {
+    const el = document.getElementById('rail-pane-' + p);
+    if (el) el.classList.toggle('active', p === activeRailPane);
+  });
+  const toggleBtn = document.getElementById('sidebar-toggle');
+  if (toggleBtn) toggleBtn.classList.toggle('active', sidebarOpen);
+}
+
+function selectRailPane(pane, opts = {}) {
+  if (!RAIL_PANES.includes(pane)) return;
+  const isMobile = window.innerWidth <= 768;
+  const samePane = pane === activeRailPane;
+  if (!isMobile && !opts.forceOpen && samePane && sidebarOpen) {
+    toggleSidebar();
+    return;
+  }
+  activeRailPane = pane;
+  try { safeStorage.setItem('wt-rail-pane', pane); } catch {}
+  if (!sidebarOpen && (!isMobile || opts.forceOpen)) {
+    sidebarOpen = true;
+    const sb = document.getElementById('sidebar');
+    if (sb && !isMobile) sb.style.width = sb._savedWidth || '';
+    applySidebarState();
+    setTimeout(() => { const t = typeof getActiveTab === 'function' ? getActiveTab() : null; try { fitTerm(t); } catch {} }, 220);
+  } else {
+    syncActivityRailUI();
+  }
+  if (pane === 'git') {
+    const gp = document.getElementById('git-panel');
+    if (gp) gp.classList.add('open');
+    try { if (typeof gitOpen !== 'undefined') gitOpen = true; } catch {}
+    try { if (typeof refreshGitPanel === 'function' && typeof currentPath !== 'undefined' && currentPath) refreshGitPanel(currentPath, true); } catch {}
+  } else if (pane === 'services') {
+    try { if (typeof refreshServicesList === 'function') refreshServicesList(); } catch {}
+  } else if (pane === 'snippets') {
+    try { if (typeof renderRailSnippets === 'function') renderRailSnippets(); } catch {}
+  }
+}
+
+try { syncActivityRailUI(); } catch {}
+
+// ═══════════════════════════════════════════════════════
+// POPOVER MENUS (Tab Strip More & Editor More)
+// ═══════════════════════════════════════════════════════
+function closeTabMoreMenu() {
+  const menu = document.getElementById('tab-more-menu');
+  const btn = document.getElementById('tab-more-btn');
+  if (menu) menu.classList.remove('open');
+  if (btn) { btn.classList.remove('active'); btn.setAttribute('aria-expanded', 'false'); }
+  document.removeEventListener('click', _closeTabMoreOnOutside, true);
+}
+function _closeTabMoreOnOutside(e) {
+  const menu = document.getElementById('tab-more-menu');
+  const btn = document.getElementById('tab-more-btn');
+  if (!menu || !menu.classList.contains('open')) { document.removeEventListener('click', _closeTabMoreOnOutside, true); return; }
+  if (btn && btn.contains(e.target)) return;
+  if (menu.contains(e.target)) {
+    if (e.target.closest('.pm-item')) setTimeout(closeTabMoreMenu, 0);
+    return;
+  }
+  closeTabMoreMenu();
+}
+function toggleTabMoreMenu(e) {
+  if (e) { try { e.preventDefault(); e.stopPropagation(); } catch {} }
+  const menu = document.getElementById('tab-more-menu');
+  const btn = document.getElementById('tab-more-btn');
+  if (!menu) return;
+  if (menu.classList.contains('open')) { closeTabMoreMenu(); return; }
+  try { if (typeof hideAllCtxMenus === 'function') hideAllCtxMenus(); } catch {}
+  menu.classList.add('open');
+  if (btn) { btn.classList.add('active'); btn.setAttribute('aria-expanded', 'true'); }
+  setTimeout(() => document.addEventListener('click', _closeTabMoreOnOutside, true), 0);
+}
+
+function closeEditorMoreMenu() {
+  const menu = document.getElementById('editor-more-menu');
+  const btn = document.getElementById('editor-more-btn');
+  if (menu) menu.classList.remove('open');
+  if (btn) { btn.classList.remove('active'); btn.setAttribute('aria-expanded', 'false'); }
+  document.removeEventListener('click', _closeEditorMoreOnOutside, true);
+}
+function _closeEditorMoreOnOutside(e) {
+  const menu = document.getElementById('editor-more-menu');
+  const btn = document.getElementById('editor-more-btn');
+  if (!menu || !menu.classList.contains('open')) { document.removeEventListener('click', _closeEditorMoreOnOutside, true); return; }
+  if (btn && btn.contains(e.target)) return;
+  if (menu.contains(e.target)) {
+    if (e.target.closest('.pm-item')) setTimeout(closeEditorMoreMenu, 0);
+    return;
+  }
+  closeEditorMoreMenu();
+}
+function toggleEditorMoreMenu(e) {
+  if (e) { try { e.preventDefault(); e.stopPropagation(); } catch {} }
+  const menu = document.getElementById('editor-more-menu');
+  const btn = document.getElementById('editor-more-btn');
+  if (!menu) return;
+  if (menu.classList.contains('open')) { closeEditorMoreMenu(); return; }
+  try { if (typeof hideAllCtxMenus === 'function') hideAllCtxMenus(); } catch {}
+  menu.classList.add('open');
+  if (btn) { btn.classList.add('active'); btn.setAttribute('aria-expanded', 'true'); }
+  setTimeout(() => document.addEventListener('click', _closeEditorMoreOnOutside, true), 0);
 }
 let _sidebarResizeWired = false;
 function wireSidebarResizeSync() {
@@ -758,7 +929,8 @@ function setupSidebarResize() {
     if (!isResizing) return;
     const clientX = e.clientX || (e.touches && e.touches[0].clientX);
     if (!clientX) return;
-    const width = Math.max(150, Math.min(600, clientX));
+    const railOffset = sidebar.getBoundingClientRect().left || 0;
+    const width = Math.max(180, Math.min(600, clientX - railOffset));
     sidebar.style.width = width + 'px';
     document.documentElement.style.setProperty('--sidebar-w', width + 'px');
     updateSidebarNarrowClass();
@@ -950,8 +1122,8 @@ function toggleEditorFullscreen() {
     btn.setAttribute('aria-label', isFS ? 'Exit fullscreen' : 'Fullscreen');
     btn.title = isFS ? 'Exit fullscreen (Esc/F11)' : 'Fullscreen (F11)';
     btn.innerHTML = isFS
-      ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 14 10 14 10 4"/><polyline points="20 10 14 10 14 20"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="10" y1="14" x2="3" y2="21"/></svg>'
-      : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>';
+      ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 14 10 14 10 4"/><polyline points="20 10 14 10 14 20"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="10" y1="14" x2="3" y2="21"/></svg><span>Exit Fullscreen</span>'
+      : '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg><span>Fullscreen</span>';
   }
   if (isFS) {
     document.addEventListener('keydown', _fsEscHandler);
@@ -1151,6 +1323,11 @@ uiActions.register("click", {
   "close-more-menu-6": function (event) { closeMoreMenu();toggleCmdLib(); },
   "close-more-menu-7": function (event) { closeMoreMenu();openSshPanel(); },
   "close-more-menu-8": function (event) { closeMoreMenu();openShortcuts(); },
+  "rail-select": function (event) { return selectRailPane(this.dataset.rail); },
+  "select-settings-category": function (event) { return selectSettingsCategory(this.dataset.settingsCat); },
+  "toggle-tab-more-menu": function (event) { return toggleTabMoreMenu(event); },
+  "toggle-editor-more-menu": function (event) { return toggleEditorMoreMenu(event); },
+  "open-ports-modal": function (event) { return openPortsModal(); },
 });
 uiActions.register("keydown", {
   "toggle-setting-blink": function (event) { if(event.key===' '||event.key==='Enter'){event.preventDefault();toggleSetting('blink')}; },

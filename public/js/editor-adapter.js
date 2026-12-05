@@ -21,6 +21,8 @@
       getHistory() { return cm.getHistory(); },
       setHistory(history) { cm.setHistory(history); },
       clearHistory() { cm.clearHistory(); },
+      undo() { cm.undo(); },
+      redo() { cm.redo(); },
       getSelection() { return cm.getSelection(); },
       replaceSelection(text) { cm.replaceSelection(text); },
       lineCount() { return cm.lineCount(); },

@@ -24,7 +24,7 @@ function openServicesPanel(tab) {
 }
 
 function _updateServicesTabButtons() {
-  document.querySelectorAll('#services-overlay .svc-tab-btn').forEach(btn => {
+  document.querySelectorAll('#services-overlay .svc-tab-btn, #rail-pane-services .rail-subtab').forEach(btn => {
     const active = btn.dataset.svcTab === _servicesActiveTab;
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-selected', active ? 'true' : 'false');
@@ -42,38 +42,45 @@ function switchServicesTab(el) {
 async function refreshServicesList() {
   const listEl = document.getElementById('services-list');
   const metaEl = document.getElementById('services-meta');
-  if (!listEl || _servicesLoading) return;
+  const railListEl = document.getElementById('rail-services-list');
+  const railMetaEl = document.getElementById('rail-services-meta');
+  if ((!listEl && !railListEl) || _servicesLoading) return;
   _servicesLoading = true;
-  listEl.innerHTML = '<div class="svc-empty">Loading…</div>';
+  const setHtml = (html) => {
+    if (listEl) listEl.innerHTML = html;
+    if (railListEl) railListEl.innerHTML = html;
+  };
+  const setMeta = (text) => {
+    if (metaEl) metaEl.textContent = text;
+    if (railMetaEl) railMetaEl.textContent = text;
+  };
+  setHtml('<div class="svc-empty">Loading…</div>');
   try {
     if (_servicesActiveTab === 'containers') {
       const r = await api('/api/services/containers');
-      if (r.error) { listEl.innerHTML = `<div class="svc-empty">${esc(r.error)}</div>`; return; }
+      if (r.error) { setHtml(`<div class="svc-empty">${esc(r.error)}</div>`); return; }
       _servicesRuntime = r.runtime || null;
       _servicesContainers = Array.isArray(r.containers) ? r.containers : [];
-      if (metaEl) metaEl.textContent = r.available ? `Runtime: ${r.runtime} (${_servicesContainers.length})` : 'No Docker or Podman runtime detected';
+      setMeta(r.available ? `Runtime: ${r.runtime} · ${_servicesContainers.length}` : 'No Docker or Podman runtime detected');
       renderServicesList();
     } else {
       const scope = _servicesActiveTab === 'systemd-system' ? 'system' : 'user';
       const r = await api(`/api/services/units?scope=${encodeURIComponent(scope)}`);
-      if (r.error) { listEl.innerHTML = `<div class="svc-empty">${esc(r.error)}</div>`; return; }
+      if (r.error) { setHtml(`<div class="svc-empty">${esc(r.error)}</div>`); return; }
       _servicesSystemdAvail[scope] = !!r.available;
       _servicesSystemd = Array.isArray(r.units) ? r.units : [];
-      if (metaEl) metaEl.textContent = r.available ? `systemd (${scope}): ${_servicesSystemd.length} units` : `systemctl (${scope}) unavailable`;
+      setMeta(r.available ? `systemd (${scope}) · ${_servicesSystemd.length} units` : `systemctl (${scope}) unavailable`);
       renderServicesList();
     }
   } catch (e) {
-    listEl.innerHTML = `<div class="svc-empty">${esc(e.message || 'Failed to load services')}</div>`;
+    setHtml(`<div class="svc-empty">${esc(e.message || 'Failed to load services')}</div>`);
   } finally {
     _servicesLoading = false;
   }
 }
 
-function renderServicesList() {
-  const listEl = document.getElementById('services-list');
-  const filterInp = document.getElementById('services-filter');
+function _renderServicesInto(listEl, q, compact) {
   if (!listEl) return;
-  const q = (filterInp ? filterInp.value : '').trim().toLowerCase();
   const isViewer = document.body.classList.contains('role-viewer');
 
   if (_servicesActiveTab === 'containers') {
@@ -85,14 +92,14 @@ function renderServicesList() {
     listEl.innerHTML = rows.map(c => {
       const running = String(c.state || c.status || '').toLowerCase().includes('up') || String(c.state || '').toLowerCase() === 'running';
       const badgeCls = running ? 'svc-badge ok' : 'svc-badge stopped';
-      return `<div class="svc-row">
+      return `<div class="svc-row${compact ? ' svc-row-compact' : ''}">
         <div class="svc-main">
           <div class="svc-name-line">
             <span class="${badgeCls}">${running ? 'running' : esc(c.state || 'stopped')}</span>
             <span class="svc-name">${esc(c.name || c.id)}</span>
-            <span class="svc-sub">${esc(c.image || '')}</span>
+            ${!compact && c.image ? `<span class="svc-sub">${esc(c.image)}</span>` : ''}
           </div>
-          <div class="svc-detail">${esc(c.status || '')}${c.ports ? ` · ${esc(c.ports)}` : ''}</div>
+          <div class="svc-detail">${compact && c.image ? `${esc(c.image)} · ` : ''}${esc(c.status || '')}${c.ports ? ` · ${esc(c.ports)}` : ''}</div>
         </div>
         <div class="svc-actions">
           ${running && !isViewer ? `<button class="btn sm" data-action="svc-container-exec" data-id="${esc(c.id)}" data-name="${esc(c.name || c.id)}" title="Open interactive shell">Exec</button>` : ''}
@@ -119,7 +126,7 @@ function renderServicesList() {
       const active = u.active === 'active';
       const failed = u.active === 'failed';
       const badgeCls = active ? 'svc-badge ok' : (failed ? 'svc-badge err' : 'svc-badge stopped');
-      return `<div class="svc-row">
+      return `<div class="svc-row${compact ? ' svc-row-compact' : ''}">
         <div class="svc-main">
           <div class="svc-name-line">
             <span class="${badgeCls}">${esc(u.active || u.sub || 'unknown')}</span>
@@ -137,6 +144,13 @@ function renderServicesList() {
       </div>`;
     }).join('');
   }
+}
+
+function renderServicesList() {
+  const modalQ = (document.getElementById('services-filter')?.value || '').trim().toLowerCase();
+  const railQ = (document.getElementById('rail-services-filter')?.value || '').trim().toLowerCase();
+  _renderServicesInto(document.getElementById('services-list'), modalQ, false);
+  _renderServicesInto(document.getElementById('rail-services-list'), railQ, true);
 }
 
 async function runContainerAction(el) {
@@ -336,4 +350,5 @@ uiActions.register('click', {
 });
 uiActions.register('input', {
   'svc-filter': function () { return renderServicesList(); },
+  'rail-svc-filter': function () { return renderServicesList(); },
 });
