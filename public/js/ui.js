@@ -144,6 +144,9 @@ function closeOverlay(id) {
   if (id === 'ssh-overlay' && typeof dismissSshOnce === 'function') {
     try { dismissSshOnce(); } catch {}
   }
+  if (id === 'service-logs-overlay' && typeof stopServiceLogStream === 'function') {
+    try { stopServiceLogStream(); } catch {}
+  }
   removeFocusTrap();
   const remaining = [...document.querySelectorAll('.overlay.open')].pop();
   if (remaining) installFocusTrap(remaining);

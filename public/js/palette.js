@@ -56,7 +56,7 @@ function _paletteCommands() {
     { id: 'cmd:new-term', title: 'New Terminal Tab', subtitle: 'Open a new shell session', badge: 'Command', run: () => newTab() },
     { id: 'cmd:sessions', title: 'Terminal Sessions', subtitle: 'Attach or manage running shell sessions (Alt+S)', badge: 'Command', run: () => { if (typeof openTerminalSessionsModal === 'function') openTerminalSessionsModal(); } },
     { id: 'cmd:ports', title: 'Listening Ports & Preview', subtitle: 'Inspect local servers and open preview tabs', badge: 'Command', run: () => { if (typeof openPortsModal === 'function') openPortsModal(); } },
-    { id: 'cmd:toggle-tiles', title: 'Toggle Tiles Mode', subtitle: 'Switch between tabs and multi-pane tiles', badge: 'Command', run: () => toggleTilesMode() },
+    { id: 'cmd:toggle-tiles', title: 'Toggle Tiles Mode', subtitle: 'Switch between tabs and multi-pane tiles', badge: 'Command', run: () => { if (typeof toggleTiles === 'function') toggleTiles(); } },
     { id: 'cmd:cycle-tiles-layout', title: 'Cycle Tiles Layout', subtitle: 'Grid / Columns / Rows / Main + Side', badge: 'Command', run: () => { if (typeof cycleTilesLayout === 'function') cycleTilesLayout(); } },
     { id: 'cmd:services', title: 'Services & Containers', subtitle: 'Manage Docker, Podman, and systemd services', badge: 'Command', run: () => { if (typeof openServicesPanel === 'function') openServicesPanel(); } },
     { id: 'cmd:hosts', title: 'Servers / Multi-Server Hub', subtitle: 'Switch or manage remote WebTun servers', badge: 'Command', run: () => { if (typeof openHostsModal === 'function') openHostsModal(); } },
@@ -126,20 +126,21 @@ function _collectLocalPaletteItems(prefix, q) {
         items.push(Object.assign({}, c, { kind: 'cmd', score: score + recentBoost + (prefix === '>' ? 60 : 10) }));
       }
     }
-    if (typeof cmdLibrary !== 'undefined' && Array.isArray(cmdLibrary)) {
-      for (const s of cmdLibrary) {
-        const score = _fuzzyScore(q, `${s.name || ''} ${s.cmd || ''} ${s.tag || ''}`);
+    const snippets = typeof getCmdLib === 'function' ? getCmdLib() : [];
+    if (Array.isArray(snippets)) {
+      for (const s of snippets) {
+        const score = _fuzzyScore(q, `${s.name || ''} ${s.desc || ''} ${s.cmd || ''} ${s.cat || ''}`);
         if (score > 0) {
           items.push({
-            id: `snip:${s.id || s.name}`,
+            id: `snip:${s.id || s.name || s.cmd}`,
             kind: 'snippet',
-            title: s.name || s.cmd,
+            title: s.name || s.desc || s.cmd,
             subtitle: s.cmd || '',
             badge: 'Snippet',
             score: score + 5,
             run: () => {
-              if (typeof runSnippet === 'function') runSnippet(s.cmd);
-              else if (typeof sendInput === 'function') sendInput(`${s.cmd}\r`);
+              if (typeof runCmdLib === 'function') return runCmdLib(s.cmd);
+              if (typeof sendInput === 'function') sendInput(`${s.cmd}\r`);
             },
           });
         }
@@ -150,14 +151,14 @@ function _collectLocalPaletteItems(prefix, q) {
   if (want(':')) {
     const ports = Array.isArray(_palettePortsCache) ? _palettePortsCache : [];
     for (const p of ports) {
-      const label = `:${p.port} ${p.process || p.name || ''}`.trim();
-      const score = _fuzzyScore(q, `${p.port} ${p.process || ''} ${p.addr || ''}`);
+      const procName = p.proc || p.process || p.name || '';
+      const score = _fuzzyScore(q, `${p.port} ${procName} ${p.addr || ''}`);
       if (score > 0) {
         items.push({
           id: `port:${p.port}`,
           kind: 'port',
           title: `Preview localhost:${p.port}`,
-          subtitle: `${p.process || 'Listening'}${p.addr ? ` (${p.addr})` : ''}`,
+          subtitle: `${procName || 'Listening'}${p.addr ? ` (${p.addr})` : ''}`,
           badge: 'Port',
           score: score + (prefix === ':' ? 80 : 0),
           run: () => {
@@ -185,9 +186,16 @@ function _collectLocalPaletteItems(prefix, q) {
           score: score + (prefix === '#' ? 80 : 0),
           run: async () => {
             if (b.current) { toast(`Already on ${name}`, 'info'); return; }
-            const r = await api('/api/git/checkout', { method: 'POST', body: JSON.stringify({ path: currentPath, branch: name }) });
+            const r = await api('/api/git/switch', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ path: currentPath, branch: name }),
+            });
             if (r.error) toast(r.error, 'error');
-            else { toast(`Switched to ${name}`, 'success'); if (typeof refreshGit === 'function') refreshGit(); }
+            else {
+              toast(`Switched to ${name}`, 'success');
+              if (typeof refreshGitPanel === 'function') refreshGitPanel(currentPath, true);
+            }
           },
         });
       }

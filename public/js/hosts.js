@@ -52,7 +52,7 @@ async function _probeOneHost(host) {
     if (window.electronAPI && typeof window.electronAPI.probeHost === 'function') {
       res = await window.electronAPI.probeHost(host.url);
     } else {
-      res = await api('/api/hosts/ping', { method: 'POST', body: JSON.stringify({ url: host.url }) });
+      res = await api('/api/hosts/ping', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: host.url }) });
     }
     hostHealthMap.set(host.id, {
       online: !!res.online,
@@ -113,7 +113,7 @@ async function addHostEntry() {
   if (!/^https?:\/\/[^/\s]+/i.test(url)) { showFieldError('host-form-err', 'URL must start with http:// or https://'); return; }
   const id = `h_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
   const next = [...savedHosts, { id, name, url, color }];
-  const r = await api('/api/hosts', { method: 'POST', body: JSON.stringify({ hosts: next }) });
+  const r = await api('/api/hosts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hosts: next }) });
   if (r.error) { showFieldError('host-form-err', r.error); return; }
   savedHosts = Array.isArray(r.hosts) ? r.hosts : next;
   _saveLocalHosts(savedHosts);
@@ -130,10 +130,10 @@ async function deleteHostEntry(el) {
   const id = el && el.dataset ? el.dataset.id : '';
   const target = savedHosts.find(h => h.id === id);
   if (!target) return;
-  const ok = await confirmDialog('Remove server', `Remove "${target.name}" from saved servers?`, { danger: true, okLabel: 'Remove' });
+  const ok = await confirmDialog({ title: 'Remove server', message: `Remove "${target.name}" from saved servers?`, danger: true, okText: 'Remove' });
   if (!ok) return;
   const next = savedHosts.filter(h => h.id !== id);
-  const r = await api('/api/hosts', { method: 'POST', body: JSON.stringify({ hosts: next }) });
+  const r = await api('/api/hosts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hosts: next }) });
   if (r.error) { toast(r.error, 'error'); return; }
   savedHosts = Array.isArray(r.hosts) ? r.hosts : next;
   _saveLocalHosts(savedHosts);

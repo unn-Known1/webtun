@@ -106,7 +106,7 @@ test('phone layout fills the viewport and keeps docked keys above a retained saf
   test.skip(testInfo.project.name !== 'mobile', 'Mobile layout only');
   // Chromium does not expose an iPhone home-indicator inset. Retain 34px even
   // while the simulated keyboard is open, as in the physical-device report.
-  await page.route('**/css/styles.css', async route => {
+  await page.route(/\/css\/styles\.css(?:\?|$)/, async route => {
     const response = await route.fetch();
     const css = (await response.text())
       .replace(/env\(safe-area-inset-bottom(?:,\s*0px)?\)/g, '34px')
@@ -175,7 +175,7 @@ test('iPhone standalone fills the screen while controls clear the curved bottom 
       configurable: true, get: () => innerHeight - window._testKeyboardHeight,
     });
   });
-  await page.route('**/css/styles.css', async route => {
+  await page.route(/\/css\/styles\.css(?:\?|$)/, async route => {
     const response = await route.fetch();
     const css = (await response.text()).replace(/env\(safe-area-inset-bottom(?:,\s*0px)?\)/g, '34px');
     await route.fulfill({ response, body: css });

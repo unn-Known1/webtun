@@ -55,7 +55,7 @@ async function refreshServicesList() {
       renderServicesList();
     } else {
       const scope = _servicesActiveTab === 'systemd-system' ? 'system' : 'user';
-      const r = await api(`/api/services/systemd?scope=${encodeURIComponent(scope)}`);
+      const r = await api(`/api/services/units?scope=${encodeURIComponent(scope)}`);
       if (r.error) { listEl.innerHTML = `<div class="svc-empty">${esc(r.error)}</div>`; return; }
       _servicesSystemdAvail[scope] = !!r.available;
       _servicesSystemd = Array.isArray(r.units) ? r.units : [];
@@ -145,7 +145,12 @@ async function runContainerAction(el) {
   const act = el.dataset.act;
   if (!id || !act) return;
   if (act === 'stop' || act === 'restart') {
-    const ok = await confirmDialog(`${act === 'stop' ? 'Stop' : 'Restart'} container`, `${act === 'stop' ? 'Stop' : 'Restart'} container "${name}"?`, { danger: act === 'stop', okLabel: act === 'stop' ? 'Stop' : 'Restart' });
+    const ok = await confirmDialog({
+      title: `${act === 'stop' ? 'Stop' : 'Restart'} container`,
+      message: `${act === 'stop' ? 'Stop' : 'Restart'} container "${name}"?`,
+      danger: act === 'stop',
+      okText: act === 'stop' ? 'Stop' : 'Restart',
+    });
     if (!ok) return;
   }
   setBtnBusy(el, true);
@@ -164,12 +169,21 @@ async function runSystemdAction(el) {
   const act = el.dataset.act;
   if (!unit || !act) return;
   if (act === 'stop' || act === 'restart') {
-    const ok = await confirmDialog(`${act === 'stop' ? 'Stop' : 'Restart'} service`, `${act === 'stop' ? 'Stop' : 'Restart'} systemd unit "${unit}" (${scope})?`, { danger: act === 'stop', okLabel: act === 'stop' ? 'Stop' : 'Restart' });
+    const ok = await confirmDialog({
+      title: `${act === 'stop' ? 'Stop' : 'Restart'} service`,
+      message: `${act === 'stop' ? 'Stop' : 'Restart'} systemd unit "${unit}" (${scope})?`,
+      danger: act === 'stop',
+      okText: act === 'stop' ? 'Stop' : 'Restart',
+    });
     if (!ok) return;
   }
   setBtnBusy(el, true);
   try {
-    const r = await api(`/api/services/systemd/${encodeURIComponent(unit)}/${encodeURIComponent(act)}?scope=${encodeURIComponent(scope)}`, { method: 'POST' });
+    const r = await api(`/api/services/units/${encodeURIComponent(unit)}/${encodeURIComponent(act)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scope }),
+    });
     if (r.error) toast(r.error, 'error');
     else { toast(`Service ${unit}: ${act} completed`, 'success'); refreshServicesList(); }
   } finally {
@@ -231,17 +245,38 @@ function _openServiceLogStream(url, title) {
   const authedUrl = (typeof authToken !== 'undefined' && authToken) ? `${url}${sep}token=${encodeURIComponent(authToken)}` : url;
   const es = new EventSource(authedUrl);
   _svcLogSource = es;
-  es.addEventListener('log', (ev) => {
+  const handleChunk = (ev) => {
+    let text = '';
     try {
       const data = JSON.parse(ev.data);
-      _appendServiceLogLine(data.line != null ? String(data.line) : String(ev.data));
+      if (data && data.text != null) text = String(data.text);
+      else if (data && data.line != null) text = String(data.line);
+      else text = String(ev.data || '');
     } catch {
-      _appendServiceLogLine(String(ev.data || ''));
+      text = String(ev.data || '');
     }
-  });
-  es.addEventListener('end', () => {
+    const lines = text.replace(/\r\n/g, '\n').split('\n');
+    if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
+    for (const l of lines) _appendServiceLogLine(l);
+  };
+  const handleDone = () => {
     _appendServiceLogLine('--- log stream ended ---');
     stopServiceLogStream();
+  };
+  es.onmessage = handleChunk;
+  es.addEventListener('log', handleChunk);
+  es.addEventListener('done', handleDone);
+  es.addEventListener('end', handleDone);
+  es.addEventListener('error', (ev) => {
+    if (ev && typeof ev.data === 'string' && ev.data) {
+      try {
+        const d = JSON.parse(ev.data);
+        if (d && d.error) _appendServiceLogLine(`--- error: ${d.error} ---`);
+      } catch {
+        _appendServiceLogLine(`--- error: ${ev.data} ---`);
+      }
+      stopServiceLogStream();
+    }
   });
   es.onerror = () => {
     if (_svcLogSource === es && es.readyState === EventSource.CLOSED) {
@@ -262,7 +297,7 @@ function openSystemdLogs(el) {
   const unit = el.dataset.unit;
   const scope = el.dataset.scope || 'user';
   if (!unit) return;
-  _openServiceLogStream(`/api/services/systemd/${encodeURIComponent(unit)}/logs?scope=${encodeURIComponent(scope)}&tail=150`, `Logs · ${unit} (${scope})`);
+  _openServiceLogStream(`/api/services/units/${encodeURIComponent(unit)}/logs?scope=${encodeURIComponent(scope)}&tail=150`, `Logs · ${unit} (${scope})`);
 }
 
 function toggleServiceLogsPause(el) {

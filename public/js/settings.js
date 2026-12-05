@@ -233,9 +233,21 @@ function setPanelInert(id, inert) {
 setPanelInert('settings-panel', true);
 setPanelInert('notif-panel', true);
 
-function openSettings() {
+function openSettings(section) {
   const panel = document.getElementById('settings-panel');
   const isOpen = panel.classList.contains('open');
+  const focusSection = (sec) => {
+    if (typeof sec !== 'string' || !sec) return;
+    const el = panel.querySelector(`.settings-section[data-sec="${sec}"]`);
+    if (!el) return;
+    el.classList.remove('collapsed');
+    el.querySelector('.settings-section-head')?.setAttribute('aria-expanded', 'true');
+    setTimeout(() => { try { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch {} }, 60);
+  };
+  if (isOpen && typeof section === 'string' && section) {
+    focusSection(section);
+    return;
+  }
   // One right-side drawer at a time — the notification center yields to settings.
   try { closeNotifPanel(); } catch {}
   // Don't inert #main because the panel lives inside it — inert would disable
@@ -261,6 +273,7 @@ function openSettings() {
     try { restoreTunnels(); } catch {}
     panel.setAttribute('aria-modal', 'true');
     panel.setAttribute('role', 'dialog');
+    if (typeof section === 'string' && section) focusSection(section);
     // Defer inert + focus to next frame so panel transform can composite on GPU without reflowing sidebar/file-list
     requestAnimationFrame(() => {
       setBackdropInert(true);

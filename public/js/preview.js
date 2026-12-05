@@ -461,7 +461,7 @@ async function refreshPortsModal() {
           if (r && r.url) {
             try { await navigator.clipboard.writeText(r.url); } catch {}
             toast(`Tunnel live (copied): ${r.url}`, 'success');
-            if (typeof loadTunnels === 'function') loadTunnels();
+            if (typeof restoreTunnels === 'function') restoreTunnels();
           } else {
             toast((r && r.error) || 'Failed to start tunnel', 'error');
           }

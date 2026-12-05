@@ -888,6 +888,10 @@ let _auditEntriesCache = [];
 async function refreshAuditLog() {
   const list = document.getElementById('audit-log-list');
   if (!list || !window._appUnlocked) return;
+  if (window._sessionRole && window._sessionRole !== 'admin') {
+    setListMessage(list, 'Admin role required to view the audit log.');
+    return;
+  }
   try {
     const r = await api('/api/audit?limit=200');
     if (!r || !Array.isArray(r.entries)) {
@@ -1029,13 +1033,14 @@ async function loginWithPasskey() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({})
     }).then(x => x.json());
-    if (!optRes || optRes.error || !optRes.publicKey) {
+    const rawPk = optRes && (optRes.options || optRes.publicKey);
+    if (!optRes || optRes.error || !rawPk) {
       if (pinError) pinError.textContent = (optRes && optRes.error) || 'Passkey sign-in unavailable';
       return;
     }
-    const pk = Object.assign({}, optRes.publicKey, {
-      challenge: _b64uToBuf(optRes.publicKey.challenge),
-      allowCredentials: (optRes.publicKey.allowCredentials || []).map(c => Object.assign({}, c, { id: _b64uToBuf(c.id) })),
+    const pk = Object.assign({}, rawPk, {
+      challenge: _b64uToBuf(rawPk.challenge),
+      allowCredentials: (rawPk.allowCredentials || []).map(c => Object.assign({}, c, { id: _b64uToBuf(c.id) })),
     });
     const cred = await navigator.credentials.get({ publicKey: pk });
     if (!cred) throw new Error('Passkey sign-in canceled');
@@ -1045,16 +1050,13 @@ async function loginWithPasskey() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        challengeId: optRes.challengeId,
-        credential: {
-          id: cred.id,
-          rawId: _bufToB64u(cred.rawId),
-          type: cred.type,
-          response: {
-            clientDataJSON: _bufToB64u(cred.response.clientDataJSON),
-            authenticatorData: _bufToB64u(cred.response.authenticatorData),
-            signature: _bufToB64u(cred.response.signature),
-          }
+        id: cred.id,
+        rawId: _bufToB64u(cred.rawId),
+        type: cred.type,
+        response: {
+          clientDataJSON: _bufToB64u(cred.response.clientDataJSON),
+          authenticatorData: _bufToB64u(cred.response.authenticatorData),
+          signature: _bufToB64u(cred.response.signature),
         },
         device: clientDeviceLabel(),
         deviceId: getOrCreateDeviceId(),
@@ -1066,7 +1068,7 @@ async function loginWithPasskey() {
       if (verifyRes.safeToken && verifyRes.deviceId) storeSafeDevice(verifyRes.deviceId, verifyRes.safeToken);
       if (verifyRes.pending) { enterWaitingRoom(verifyRes.token, verifyRes.expiresAt || 0); return; }
       storeSessionToken(verifyRes.token);
-      unlockApp();
+      unlockApp({ ok: true, role: verifyRes.role || 'admin', username: verifyRes.username || 'owner', multiUser: !!window._multiUserAuth });
     } else {
       if (pinError) pinError.textContent = (verifyRes && verifyRes.error) || 'Passkey verification failed';
     }
@@ -1131,32 +1133,32 @@ async function registerPasskey() {
   try {
     const optRes = await api('/api/auth/webauthn/register/options', {
       method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ label })
     });
-    if (!optRes || optRes.error || !optRes.publicKey) {
+    const rawPk = optRes && (optRes.options || optRes.publicKey);
+    if (!optRes || optRes.error || !rawPk) {
       toast((optRes && optRes.error) || 'Could not start passkey registration', 'error');
       return;
     }
-    const pk = Object.assign({}, optRes.publicKey, {
-      challenge: _b64uToBuf(optRes.publicKey.challenge),
-      user: Object.assign({}, optRes.publicKey.user, { id: _b64uToBuf(optRes.publicKey.user.id) }),
-      excludeCredentials: (optRes.publicKey.excludeCredentials || []).map(c => Object.assign({}, c, { id: _b64uToBuf(c.id) })),
+    const pk = Object.assign({}, rawPk, {
+      challenge: _b64uToBuf(rawPk.challenge),
+      user: Object.assign({}, rawPk.user, { id: _b64uToBuf(rawPk.user.id) }),
+      excludeCredentials: (rawPk.excludeCredentials || []).map(c => Object.assign({}, c, { id: _b64uToBuf(c.id) })),
     });
     const cred = await navigator.credentials.create({ publicKey: pk });
     if (!cred) throw new Error('Registration canceled');
     const ver = await api('/api/auth/webauthn/register/verify', {
       method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        challengeId: optRes.challengeId,
         label,
-        credential: {
-          id: cred.id,
-          rawId: _bufToB64u(cred.rawId),
-          type: cred.type,
-          response: {
-            clientDataJSON: _bufToB64u(cred.response.clientDataJSON),
-            attestationObject: _bufToB64u(cred.response.attestationObject),
-          }
+        id: cred.id,
+        rawId: _bufToB64u(cred.rawId),
+        type: cred.type,
+        response: {
+          clientDataJSON: _bufToB64u(cred.response.clientDataJSON),
+          attestationObject: _bufToB64u(cred.response.attestationObject),
         }
       })
     });
@@ -1265,7 +1267,8 @@ async function createUser() {
   try {
     const r = await api('/api/auth/users', {
       method: 'POST',
-      body: JSON.stringify({ username, password, role })
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, pin: password, role })
     });
     if (r && r.success) {
       if (userEl) userEl.value = '';
@@ -1284,6 +1287,7 @@ async function updateUserRole(id, role) {
   if (!id || !role) return;
   const r = await api(`/api/auth/users/${encodeURIComponent(id)}`, {
     method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ role })
   });
   if (r && r.success) {

@@ -1458,14 +1458,14 @@ app.get('/api/ports', checkPin, async (req, res) => {
   };
   try {
     if (os.platform() === 'win32') {
-      const out = await spawnRead('netstat', ['-ano', '-p', 'tcp'], 3000);
+      const out = await spawnRead('netstat', ['-ano', '-p', 'tcp'], { timeout: 3000 });
       for (const line of out.split('\n')) {
         const m = line.match(/TCP\s+(\S+):(\d+)\s+\S+\s+LISTENING\s+(\d+)/i) || line.match(/TCP\s+(\S+):(\d+)\s+\S+\s+LISTENING/i);
         if (m) add(m[1], m[2], m[3] ? 'pid ' + m[3] : null);
       }
     } else {
-      let out = await spawnRead('ss', ['-tlnp'], 2500);
-      if (!out) out = await spawnRead('ss', ['-tln'], 2500);
+      let out = await spawnRead('ss', ['-tlnp'], { timeout: 2500 });
+      if (!out) out = await spawnRead('ss', ['-tln'], { timeout: 2500 });
       if (out) {
         for (const line of out.split('\n')) {
           if (!/LISTEN/i.test(line)) continue;
@@ -1476,14 +1476,14 @@ app.get('/api/ports', checkPin, async (req, res) => {
         }
       }
       if (found.size === 0 && os.platform() === 'darwin') {
-        const lsofOut = await spawnRead('lsof', ['-iTCP', '-sTCP:LISTEN', '-P', '-n'], 2500);
+        const lsofOut = await spawnRead('lsof', ['-iTCP', '-sTCP:LISTEN', '-P', '-n'], { timeout: 2500 });
         for (const line of lsofOut.split('\n')) {
           const m = line.match(/^(\S+)\s+(\d+)\s+.*?(127\.0\.0\.1|\[?::1\]?|0\.0\.0\.0|\[?::\]?|\*):(\d+)\s+\(LISTEN\)/i);
           if (m) add('127.0.0.1', m[4], `${m[1]}:${m[2]}`);
         }
       }
       if (found.size === 0) {
-        const netOut = await spawnRead('netstat', ['-an', '-p', 'tcp'], 2500);
+        const netOut = await spawnRead('netstat', ['-an', '-p', 'tcp'], { timeout: 2500 });
         for (const line of netOut.split('\n')) {
           const m = line.match(/(127\.0\.0\.1|0\.0\.0\.0)\.(\d+).*LISTEN/i) || line.match(/tcp\d?\s+\S+\s+(\S+)[.:](\d+).*LISTEN/i);
           if (m) add(m[1] && m[1].includes('.') ? m[1] : '127.0.0.1', m[2]);

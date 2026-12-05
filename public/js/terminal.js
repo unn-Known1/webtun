@@ -326,93 +326,94 @@ function connectWebSocket(tab, isReconnect = false) {
     else { try { chunk = tab._termDecoder.decode(data, { stream: true }); } catch { chunk = new TextDecoder().decode(data); } }
     const str = oscBuf + chunk;
     oscBuf = '';
-    // Fast path: no escape sequences to parse — hand the whole chunk to xterm.
-    if (!str.includes('\x1b')) {
-      tab.term.write(str);
-      return;
-    }
+    // Fast path: no escape sequences to parse — skip the ESC scanner, but still
+    // run the shared write callback, preview hint scan, and output notification.
     let out = '';
-    let i = 0;
-    while (i < str.length) {
-      // Fast skip to next ESC if current char is not ESC
-      if (str[i] !== '\x1b') {
-        const nextEsc = str.indexOf('\x1b', i);
-        if (nextEsc === -1) {
-          out += str.slice(i);
-          break;
-        }
-        out += str.slice(i, nextEsc);
-        i = nextEsc;
-      }
-
-      // If trailing char is bare ESC, buffer it for next chunk to avoid splitting introducer
-      if (i === str.length - 1 && str[i] === '\x1b') {
-        oscBuf = '\x1b';
-        break;
-      }
-
-      // Check for tmux DCS wrapped sequence: \x1bPtmux;\x1b...
-      if (str.startsWith('\x1bPtmux;\x1b', i) || str.startsWith('\x1bPtmux;', i)) {
-        const pfxLen = str.startsWith('\x1bPtmux;\x1b', i) ? 8 : 7;
-        const dcsEnd = str.indexOf('\x1b\\', i + pfxLen);
-        if (dcsEnd !== -1) {
-          const inner = str.substring(i + pfxLen, dcsEnd).replace(/\x1b\x1b/g, '\x1b');
-          if (inner.startsWith('\x1b]52;') || inner.startsWith(']52;')) {
-            handleOsc52(inner.startsWith('\x1b]') ? inner.substring(4) : inner.substring(3), tab);
-            i = dcsEnd + 2;
-            continue;
+    if (!str.includes('\x1b')) {
+      out = str;
+    } else {
+      let i = 0;
+      while (i < str.length) {
+        // Fast skip to next ESC if current char is not ESC
+        if (str[i] !== '\x1b') {
+          const nextEsc = str.indexOf('\x1b', i);
+          if (nextEsc === -1) {
+            out += str.slice(i);
+            break;
           }
-        } else {
-          oscBuf = str.substring(i);
-          if (oscBuf.length > 1048576) { out += oscBuf; oscBuf = ''; }
+          out += str.slice(i, nextEsc);
+          i = nextEsc;
+        }
+
+        // If trailing char is bare ESC, buffer it for next chunk to avoid splitting introducer
+        if (i === str.length - 1 && str[i] === '\x1b') {
+          oscBuf = '\x1b';
           break;
         }
-      }
 
-      // Look for ESC ] (OSC introducer)
-      if (str[i] === '\x1b' && str[i + 1] === ']') {
-        const endIdx = str.indexOf('\x07', i + 2);
-        const stIdx = str.indexOf('\x1b\\', i + 2);
-        let oscEnd = -1;
-        if (endIdx !== -1 && (stIdx === -1 || endIdx < stIdx)) oscEnd = endIdx;
-        else if (stIdx !== -1) oscEnd = stIdx;
-
-        if (oscEnd !== -1) {
-          const oscData = str.substring(i + 2, oscEnd);
-          const semi = oscData.indexOf(';');
-          if (semi !== -1) {
-            const code = oscData.substring(0, semi);
-            const value = oscData.substring(semi + 1);
-            if (code === '7') {
-              // OSC 7: CWD update — file://hostname/path
-              try {
-                const url = new URL(value);
-                tab.cwd = decodeURIComponent(url.pathname);
-              } catch (_) {}
-            } else if (code === '133') {
-              // OSC 133: Shell integration markers (prompt/cmd start/end/done)
-              handleOsc133(value, tab);
-            } else if (code === '52') {
-              // OSC 52: Clipboard operations
-              handleOsc52(value, tab);
-            } else {
-              // OSC 0/1/2 (window/icon titles) and anything else we do not
-              // consume: forward verbatim so xterm fires onTitleChange.
-              out += str.substring(i, oscEnd + (str[oscEnd] === '\x07' ? 1 : 2));
+        // Check for tmux DCS wrapped sequence: \x1bPtmux;\x1b...
+        if (str.startsWith('\x1bPtmux;\x1b', i) || str.startsWith('\x1bPtmux;', i)) {
+          const pfxLen = str.startsWith('\x1bPtmux;\x1b', i) ? 8 : 7;
+          const dcsEnd = str.indexOf('\x1b\\', i + pfxLen);
+          if (dcsEnd !== -1) {
+            const inner = str.substring(i + pfxLen, dcsEnd).replace(/\x1b\x1b/g, '\x1b');
+            if (inner.startsWith('\x1b]52;') || inner.startsWith(']52;')) {
+              handleOsc52(inner.startsWith('\x1b]') ? inner.substring(4) : inner.substring(3), tab);
+              i = dcsEnd + 2;
+              continue;
             }
+          } else {
+            oscBuf = str.substring(i);
+            if (oscBuf.length > 1048576) { out += oscBuf; oscBuf = ''; }
+            break;
           }
-          i = oscEnd + (str[oscEnd] === '\x07' ? 1 : 2);
-          continue;
-        } else {
-          // Unterminated OSC at the end of this frame: hold it for the next
-          // frame instead of leaking escape garbage into the terminal.
-          oscBuf = str.substring(i);
-          if (oscBuf.length > 1048576) { out += oscBuf; oscBuf = ''; }
-          break;
         }
+
+        // Look for ESC ] (OSC introducer)
+        if (str[i] === '\x1b' && str[i + 1] === ']') {
+          const endIdx = str.indexOf('\x07', i + 2);
+          const stIdx = str.indexOf('\x1b\\', i + 2);
+          let oscEnd = -1;
+          if (endIdx !== -1 && (stIdx === -1 || endIdx < stIdx)) oscEnd = endIdx;
+          else if (stIdx !== -1) oscEnd = stIdx;
+
+          if (oscEnd !== -1) {
+            const oscData = str.substring(i + 2, oscEnd);
+            const semi = oscData.indexOf(';');
+            if (semi !== -1) {
+              const code = oscData.substring(0, semi);
+              const value = oscData.substring(semi + 1);
+              if (code === '7') {
+                // OSC 7: CWD update — file://hostname/path
+                try {
+                  const url = new URL(value);
+                  tab.cwd = decodeURIComponent(url.pathname);
+                } catch (_) {}
+              } else if (code === '133') {
+                // OSC 133: Shell integration markers (prompt/cmd start/end/done)
+                handleOsc133(value, tab);
+              } else if (code === '52') {
+                // OSC 52: Clipboard operations
+                handleOsc52(value, tab);
+              } else {
+                // OSC 0/1/2 (window/icon titles) and anything else we do not
+                // consume: forward verbatim so xterm fires onTitleChange.
+                out += str.substring(i, oscEnd + (str[oscEnd] === '\x07' ? 1 : 2));
+              }
+            }
+            i = oscEnd + (str[oscEnd] === '\x07' ? 1 : 2);
+            continue;
+          } else {
+            // Unterminated OSC at the end of this frame: hold it for the next
+            // frame instead of leaking escape garbage into the terminal.
+            oscBuf = str.substring(i);
+            if (oscBuf.length > 1048576) { out += oscBuf; oscBuf = ''; }
+            break;
+          }
+        }
+        out += str[i];
+        i++;
       }
-      out += str[i];
-      i++;
     }
     if (out) {
       clearTimeout(tab._initialPromptTimer);

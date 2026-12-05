@@ -319,7 +319,7 @@ async function init() {
       if (focusTarget) focusTarget.focus();
     } else {
       authToken = 'open';
-      unlockApp();
+      unlockApp({ ok: true, role: 'admin', username: 'owner', multiUser: !!r.multiUser });
     }
   } else {
     _initAttempts++;
@@ -401,7 +401,7 @@ async function tryResumeSession() {
     authToken = t;
     try {
       const r = await fetch('/api/auth/me', { headers: { 'x-pin-token': t } }).then(r => r.json());
-      if (r && r.ok && !r.pending) { unlockApp(); return true; }
+      if (r && r.ok && !r.pending) { unlockApp(r); return true; }
       // Stored session is pending approval (page reloaded mid-wait) — resume the wait
       if (r && r.ok && r.pending) { enterWaitingRoom(t, r.expiresAt || 0); return true; }
     } catch {}
@@ -427,7 +427,7 @@ async function tryResumeSession() {
         if (r.deviceId) {
           try { safeStorage.setItem('wt-device-id', r.deviceId); } catch {}
         }
-        unlockApp();
+        unlockApp({ ok: true, role: r.role || 'admin', username: r.username || 'owner', multiUser: !!window._multiUserAuth });
         return true;
       }
       if (r && (r.safeInvalid || r.error)) {
@@ -470,7 +470,7 @@ function enterWaitingRoom(token, expiresAt) {
         if (r.safeToken && r.deviceId) {
           storeSafeDevice(r.deviceId, r.safeToken);
         }
-        unlockApp();
+        unlockApp(r);
       } else if (!r || !r.ok) {
         // 401 (denied/revoked) — me returns {error}, not ok
         stopPendingPoll();
@@ -549,7 +549,7 @@ async function submitPin() {
         return;
       }
       storeSessionToken(r.token);
-      unlockApp();
+      unlockApp({ ok: true, role: r.role || 'admin', username: r.username || 'owner', multiUser: !!window._multiUserAuth });
     } else {
       pinError.textContent = r.error || 'Wrong PIN, try again';
       pinInput.value = '';
@@ -573,7 +573,7 @@ async function submitPin() {
 // Wrong-PIN counter + lockout deadline for the client-side brake above.
 let _pinFails = 0, _pinLockedUntil = 0;
 
-async function unlockApp() {
+async function unlockApp(sessionMeta) {
   if (window._appUnlocked) return;
   window._appUnlocked = true;
   document.getElementById('pin-screen').classList.add('hidden');
@@ -592,13 +592,16 @@ async function unlockApp() {
     }
   } catch {}
 
-  // Fetch session role / user metadata (F-06 RBAC UI affordances)
+  // Apply session role / user metadata (F-06 RBAC UI affordances); reuse already-fetched
+  // /api/auth/me response when present to avoid duplicate startup auth requests.
   try {
-    const me = await api('/api/auth/me');
+    const me = (sessionMeta && typeof sessionMeta === 'object')
+      ? sessionMeta
+      : (authToken && authToken !== 'open' ? await api('/api/auth/me') : { ok: true, role: 'admin', username: 'owner', multiUser: !!window._multiUserAuth });
     if (me && me.ok) {
       window._sessionRole = me.role || 'admin';
       window._sessionUsername = me.username || '';
-      window._multiUserAuth = !!me.multiUser;
+      if (typeof me.multiUser === 'boolean') window._multiUserAuth = me.multiUser;
       document.body.classList.remove('role-admin', 'role-operator', 'role-viewer');
       document.body.classList.add('role-' + window._sessionRole);
     }
@@ -800,6 +803,9 @@ async function api(url, opts = {}) {
   const requestToken = authToken;
   opts.headers = opts.headers || {};
   opts.headers['x-pin-token'] = authToken;
+  if (typeof opts.body === 'string' && !opts.headers['Content-Type'] && !opts.headers['content-type']) {
+    opts.headers['Content-Type'] = 'application/json';
+  }
   const timeoutMs = opts.timeout || (typeof url === 'string' && url.includes('/api/git/') ? 65000 : 30000);
   const timeoutCtrl = new AbortController();
   const timeoutId = setTimeout(() => timeoutCtrl.abort(), timeoutMs);

@@ -755,3 +755,89 @@ test('F-11: merge-updater-yml merges multi-arch manifests without duplicate entr
     'WebTun.2.4.3.x64.zip',
   ]);
 });
+
+// ── Security & Contract Regressions ───────────────────────────────────
+test('RBAC isolates session tokens, safe devices, and audit logs from non-admin roles', async t => {
+  const f = await createFullServer(t, { pin: 'owner-secret-99', allowFullFs: true });
+
+  // Owner signs in with remember=true to create an admin safe device
+  const ownerAuth = await f.req('/api/auth', {
+    method: 'POST',
+    body: { pin: 'owner-secret-99', device: 'Owner Mac', deviceId: 'owner-dev-1234', remember: true },
+  });
+  assert.equal(ownerAuth.status, 200);
+  const ownerTok = ownerAuth.body.token;
+  assert.ok(ownerAuth.body.safeToken);
+
+  // /api/auth/me must return sanitized session metadata (no timer or safeToken)
+  const meRes = await f.req('/api/auth/me', { token: ownerTok });
+  assert.equal(meRes.status, 200);
+  assert.equal(meRes.body.session.timer, undefined);
+  assert.equal(meRes.body.session.safeToken, undefined);
+
+  // Create viewer using `password` alias (UI compatibility)
+  const vwCreate = await f.req('/api/auth/users', {
+    token: ownerTok,
+    method: 'POST',
+    body: { username: 'carol', password: 'password-carol-1', role: 'viewer' },
+  });
+  assert.equal(vwCreate.status, 201);
+
+  const vwLogin = await f.req('/api/auth', {
+    method: 'POST',
+    body: { username: 'carol', pin: 'password-carol-1', device: 'Carol Tablet', deviceId: 'carol-dev-5678', remember: true },
+  });
+  const vwTok = vwLogin.body.token;
+  assert.equal((await f.req(`/api/auth/sessions/${vwTok}/approve`, { token: ownerTok, method: 'POST' })).status, 200);
+
+  // Viewer calling GET /api/auth/sessions must NOT see owner's bearer token
+  const vwSessions = await f.req('/api/auth/sessions', { token: vwTok });
+  assert.equal(vwSessions.status, 200);
+  assert.equal(vwSessions.body.sessions.length, 1);
+  assert.equal(vwSessions.body.sessions[0].id, vwTok);
+  assert.ok(!vwSessions.body.sessions.some(s => s.id === ownerTok), 'non-admin must never receive admin session token');
+
+  // Viewer calling GET /api/auth/safe-devices must NOT see owner's safe device
+  const vwDevs = await f.req('/api/auth/safe-devices', { token: vwTok });
+  assert.equal(vwDevs.status, 200);
+  assert.ok(!vwDevs.body.devices.some(d => d.id === 'owner-dev-1234'), 'non-admin must not see owner safe device');
+
+  // Viewer CANNOT revoke owner's safe device (single or bulk)
+  const delOwnerDev = await f.req('/api/auth/safe-devices/owner-dev-1234', { token: vwTok, method: 'DELETE' });
+  assert.equal(delOwnerDev.status, 403);
+  const delAllDevs = await f.req('/api/auth/safe-devices', { token: vwTok, method: 'DELETE' });
+  assert.equal(delAllDevs.status, 200);
+  const ownerDevsAfter = await f.req('/api/auth/safe-devices', { token: ownerTok });
+  assert.ok(ownerDevsAfter.body.devices.some(d => d.id === 'owner-dev-1234'), 'bulk revoke by viewer must not remove admin safe device');
+
+  // Non-admins CANNOT read or export audit logs
+  assert.equal((await f.req('/api/audit', { token: vwTok })).status, 403);
+  assert.equal((await f.req('/api/audit/export?format=json', { token: vwTok })).status, 403);
+});
+
+test('createPreviewAuth enforces authentication in multi-user mode even when PIN is empty', () => {
+  const { createPreviewAuth } = require('../lib/server/preview-auth');
+  const activeToken = 'b'.repeat(64);
+  const fakeAuth = {
+    pin: '',
+    multiUser: true,
+    constantTimeEqual: () => false,
+    rawPinAllowed: () => false,
+    getSession: (t) => (t === activeToken ? { status: 'active' } : null),
+  };
+  const pa = createPreviewAuth(fakeAuth);
+  const unauth = pa.authenticate({ headers: {} }, new URLSearchParams(), 8080);
+  assert.equal(unauth, null, 'unauthenticated preview request must be rejected when multiUser=true and pin=""');
+  const authed = pa.authenticate({ headers: { 'x-pin-token': activeToken } }, new URLSearchParams(), 8080);
+  assert.ok(authed && authed.owner === activeToken && authed.capability, 'active multi-user session must authenticate preview');
+  assert.equal(pa.stripQuery(`/app?token=${activeToken}&keep=1`), '/app?keep=1');
+});
+
+test('spawnRead honors both numeric and object timeout arguments', async () => {
+  const { spawnRead } = require('../lib/server/process');
+  const a = await spawnRead(process.execPath, ['-e', 'process.stdout.write("ok1")'], 2000);
+  const b = await spawnRead(process.execPath, ['-e', 'process.stdout.write("ok2")'], { timeout: 2000 });
+  assert.equal(a, 'ok1');
+  assert.equal(b, 'ok2');
+});
+
