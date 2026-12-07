@@ -75,7 +75,7 @@
     "electron-updater": "^6.8.11",
     "express": "^5.3.0",
     "multer": "^2.5.0",
-    "ws": "^8.23.0"
+    "ws": "^8.23.1"
   },
   "optionalDependencies": {
     "node-pty": "^1.1.0"
