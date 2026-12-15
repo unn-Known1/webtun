@@ -438,6 +438,27 @@ function setupSettingsSections() {
       if (e.key === 'Escape') { e.stopPropagation(); si.value = ''; filterSettings(''); si.blur(); }
     });
   }
+  // Wire WAI-ARIA keyboard navigation on #settings-nav tablist
+  const nav = document.getElementById('settings-nav');
+  if (nav && !nav.dataset.wired) {
+    nav.dataset.wired = '1';
+    nav.addEventListener('keydown', e => {
+      const items = [...nav.querySelectorAll('.settings-nav-item')];
+      if (!items.length) return;
+      const idx = items.indexOf(document.activeElement);
+      if (idx < 0) return;
+      let next = -1;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowRight') next = (idx + 1) % items.length;
+      else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') next = (idx - 1 + items.length) % items.length;
+      else if (e.key === 'Home') next = 0;
+      else if (e.key === 'End') next = items.length - 1;
+      if (next >= 0) {
+        e.preventDefault();
+        items[next].focus();
+        selectSettingsCategory(items[next].dataset.settingsCat);
+      }
+    });
+  }
   // Sync initial active nav item to the first open section (defaults to security)
   const firstOpen = document.querySelector('#settings-panel .settings-section.open[data-sec]');
   syncSettingsNavActive(firstOpen ? firstOpen.dataset.sec : 'security');
@@ -745,6 +766,10 @@ function toggleTabMoreMenu(e) {
   if (!menu) return;
   if (menu.classList.contains('open')) { closeTabMoreMenu(); return; }
   try { if (typeof hideAllCtxMenus === 'function') hideAllCtxMenus(); } catch {}
+  if (btn) {
+    const r = btn.getBoundingClientRect();
+    menu.classList.toggle('align-left', r.right < 210);
+  }
   menu.classList.add('open');
   if (btn) { btn.classList.add('active'); btn.setAttribute('aria-expanded', 'true'); }
   setTimeout(() => document.addEventListener('click', _closeTabMoreOnOutside, true), 0);
@@ -753,7 +778,7 @@ function toggleTabMoreMenu(e) {
 function closeEditorMoreMenu() {
   const menu = document.getElementById('editor-more-menu');
   const btn = document.getElementById('editor-more-btn');
-  if (menu) menu.classList.remove('open');
+  if (menu) menu.classList.remove('open', 'flip-up');
   if (btn) { btn.classList.remove('active'); btn.setAttribute('aria-expanded', 'false'); }
   document.removeEventListener('click', _closeEditorMoreOnOutside, true);
 }
@@ -775,6 +800,10 @@ function toggleEditorMoreMenu(e) {
   if (!menu) return;
   if (menu.classList.contains('open')) { closeEditorMoreMenu(); return; }
   try { if (typeof hideAllCtxMenus === 'function') hideAllCtxMenus(); } catch {}
+  if (btn) {
+    const r = btn.getBoundingClientRect();
+    menu.classList.toggle('flip-up', r.bottom + 260 > window.innerHeight && r.top > 260);
+  }
   menu.classList.add('open');
   if (btn) { btn.classList.add('active'); btn.setAttribute('aria-expanded', 'true'); }
   setTimeout(() => document.addEventListener('click', _closeEditorMoreOnOutside, true), 0);

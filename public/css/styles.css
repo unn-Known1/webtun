@@ -5247,6 +5247,14 @@ body.role-viewer #editor-save-btn {
 .popover-menu.open {
   display: flex;
 }
+.popover-menu.flip-up {
+  top: auto;
+  bottom: calc(100% + 5px);
+}
+.popover-menu.align-left {
+  left: 0;
+  right: auto;
+}
 .pm-item {
   width: 100%;
   display: flex;

@@ -371,7 +371,7 @@ function openSnippetParamsModal(cmd, mode) {
   const params = parseSnippetPlaceholders(cmd);
   if (!params.length) return false;
   const fieldsWrap = document.getElementById('snippet-params-fields');
-  const okBtn = document.getElementById('snippet-params-ok-btn');
+  const okBtn = document.getElementById('snippet-params-ok') || document.getElementById('snippet-params-ok-btn');
   if (!fieldsWrap) return false;
   _snippetParamContext = { cmd, mode, params };
   fieldsWrap.innerHTML = '';
@@ -907,8 +907,27 @@ async function addToCmdHist(cmd) {
   }
   if (!clean) return;
   try {
-    await fetch('/api/history', { method: 'POST', headers: histHeaders(), body: JSON.stringify({ cmd: clean, max: cmdHistMax }) });
-    await getCmdHist();
+    const r = await fetch('/api/history', {
+      method: 'POST',
+      headers: histHeaders(),
+      body: JSON.stringify({ cmd: clean, max: cmdHistMax, compact: true })
+    });
+    if (r.ok) {
+      const data = await r.json().catch(() => null);
+      if (data && data.entry) {
+        if (data.max) cmdHistMax = data.max;
+        if (_cmdHistCache.length && _cmdHistCache[0].cmd === data.entry.cmd) {
+          _cmdHistCache[0] = data.entry;
+        } else {
+          _cmdHistCache.unshift(data.entry);
+          if (_cmdHistCache.length > cmdHistMax) _cmdHistCache.length = cmdHistMax;
+        }
+        const histCountBadge = document.getElementById('cmd-hist-count');
+        if (histCountBadge) histCountBadge.textContent = typeof data.count === 'number' ? data.count : _cmdHistCache.length;
+      } else {
+        await getCmdHist();
+      }
+    }
     const isHist = document.getElementById('cmd-tab-hist')?.classList.contains('active');
     if (isHist) renderCmdHist();
   } catch {}

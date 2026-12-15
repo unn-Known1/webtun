@@ -1,7 +1,10 @@
 // WebTun frontend - launchpad.js (launchpad home screen + pulse + screensaver.)
 
 // ── Launchpad: zero-tab home screen ──
-function lpOpenExplorer() { if (!sidebarOpen) toggleSidebar(); }
+function lpOpenExplorer() {
+  if (typeof selectRailPane === 'function') selectRailPane('files', { forceOpen: true });
+  else if (!sidebarOpen) toggleSidebar();
+}
 async function launchAndRun(cmd) {
   if (!cmd || !String(cmd).trim()) return;
   const tab = newTab();

@@ -241,99 +241,162 @@ async function uploadFileList(items) {
   let completed = 0;
   let failedItems = [];
   let baseLoaded = 0;
-  let cancelled = false, currentXhr = null, waitTimer = null, finishWait = null;
+  let cancelled = false;
+  const activeXhrs = new Set();
+  const activeWaits = new Set();
+  const inFlightBytes = new Map();
+  const reportLoaded = () => {
+    let inflight = 0;
+    for (const v of inFlightBytes.values()) inflight += v;
+    txTick(job, baseLoaded + inflight);
+  };
   job.abort = () => {
     cancelled = true;
-    currentXhr?.abort();
-    clearTimeout(waitTimer);
-    finishWait?.();
+    for (const xhr of Array.from(activeXhrs)) {
+      try { xhr.abort(); } catch {}
+    }
+    for (const w of Array.from(activeWaits)) {
+      clearTimeout(w.timer);
+      try { w.resolve(); } catch {}
+    }
+    activeWaits.clear();
   };
-  
+
+  // Pack small files into multi-file multipart batches (up to 40 files or 16MB
+  // per request; large files > 16MB upload individually) to cut HTTP round-trips.
+  const MAX_BATCH_FILES = 40;
+  const MAX_BATCH_BYTES = 16 * 1024 * 1024;
+  const batches = [];
+  let curBatch = [];
+  let curBytes = 0;
   for (const item of files) {
-    if (cancelled || job.stopAfterCurrent) break;
-    const file = item.file;
-    const fileName = item.name;
-    const formData = new FormData();
-    formData.append('files', file, fileName);
-    
-    for (let attempt = 0; attempt < 5; attempt++) {
-    try {
-      await new Promise((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-        currentXhr = xhr;
-        xhr.open('POST', `/api/files/upload?path=${path}`);
-        xhr.setRequestHeader('x-pin-token', authToken);
-        
-        // Progress fires per network chunk (dozens per second). txTick() feeds
-        // txRender(), which already throttles DOM writes to ~4 Hz — so paint
-        // directly: the old requestAnimationFrame gate froze the % in a
-        // background tab (rAF never fires when hidden), exactly when a big
-        // upload runs longest.
-        xhr.upload.addEventListener('progress', e => {
-          if (!e.lengthComputable) return;
-          job.sub = fileName;
-          txTick(job, baseLoaded + e.loaded);
-        });
-        
-        xhr.onload = () => {
-          currentXhr = null;
-          if (xhr.status >= 200 && xhr.status < 300) {
-            try {
-              const resp = JSON.parse(xhr.responseText);
-              if (resp.success) {
-                completed++;
-                job.filesDone = completed;
-                baseLoaded += (file && file.size) || 0;
-                job.sub = fileName;
-                txTick(job, baseLoaded);
-                resolve();
-              } else {
-                reject(new Error(resp.error || 'Upload failed'));
-              }
-            } catch(e) {
-              // A 2xx with an unparseable body is NOT success: the server
-              // did not confirm the write. Count it as failed so the batch
-              // summary and retry path see it.
-              console.warn('Upload XHR response parse error:', e);
-              reject(new Error('Upload failed (bad server response)'));
-            }
-          } else {
-            const error = new Error(`HTTP ${xhr.status}`);
-            if (xhr.status === 429) error.retryAfter = Math.min(60, Math.max(1, Number(xhr.getResponseHeader('Retry-After')) || 10));
-            reject(error);
-          }
-        };
-        
-        xhr.onerror = () => {
-          currentXhr = null;
-          if (cancelled) { reject(new Error('Cancelled')); return; }
-          reject(new Error('Network error'));
-        };
-        xhr.onabort = () => {
-          currentXhr = null;
-          reject(new Error('Cancelled'));
-        };
-        xhr.send(formData);
-      });
-      break;
-    } catch (e) {
-      if (cancelled || job.stopAfterCurrent) break;
-      if (e.retryAfter && attempt < 4) {
-        job.sub = 'Waiting for upload budget — retrying ' + fileName;
-        txTick(job, baseLoaded);
-        await new Promise(resolve => { finishWait = resolve; waitTimer = setTimeout(resolve, e.retryAfter * 1000); });
-        finishWait = null;
-        if (cancelled) break;
-        continue;
-      }
-      failedItems.push(fileName);
-      console.warn('Upload item failed:', e);
-      break;
+    const sz = (item.file && item.file.size) || 0;
+    if (sz > MAX_BATCH_BYTES) {
+      if (curBatch.length) { batches.push(curBatch); curBatch = []; curBytes = 0; }
+      batches.push([item]);
+      continue;
     }
+    if (curBatch.length >= MAX_BATCH_FILES || (curBatch.length > 0 && curBytes + sz > MAX_BATCH_BYTES)) {
+      batches.push(curBatch);
+      curBatch = [];
+      curBytes = 0;
     }
+    curBatch.push(item);
+    curBytes += sz;
   }
-  
-  currentXhr = null;
+  if (curBatch.length) batches.push(curBatch);
+
+  const sendBatch = async (batch) => {
+    if (cancelled || job.stopAfterCurrent) return;
+    const batchBytes = batch.reduce((n, f) => n + ((f.file && f.file.size) || 0), 0);
+    const label = batch.length === 1 ? batch[0].name : `${batch[0].name} (+${batch.length - 1})`;
+    const formData = new FormData();
+    for (const item of batch) formData.append('files', item.file, item.name);
+
+    for (let attempt = 0; attempt < 5; attempt++) {
+      try {
+        await new Promise((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          activeXhrs.add(xhr);
+          inFlightBytes.set(xhr, 0);
+          xhr.open('POST', `/api/files/upload?path=${path}`);
+          xhr.setRequestHeader('x-pin-token', authToken);
+
+          // Progress fires per network chunk (dozens per second). txTick() feeds
+          // txRender(), which already throttles DOM writes to ~4 Hz — so paint
+          // directly: the old requestAnimationFrame gate froze the % in a
+          // background tab (rAF never fires when hidden), exactly when a big
+          // upload runs longest.
+          xhr.upload.addEventListener('progress', e => {
+            if (!e.lengthComputable) return;
+            job.sub = label;
+            inFlightBytes.set(xhr, e.loaded);
+            reportLoaded();
+          });
+
+          xhr.onload = () => {
+            activeXhrs.delete(xhr);
+            inFlightBytes.delete(xhr);
+            if (xhr.status >= 200 && xhr.status < 300) {
+              try {
+                const resp = JSON.parse(xhr.responseText);
+                if (resp.success) {
+                  completed += batch.length;
+                  job.filesDone = completed;
+                  baseLoaded += batchBytes;
+                  job.sub = label;
+                  reportLoaded();
+                  resolve();
+                } else {
+                  reject(new Error(resp.error || 'Upload failed'));
+                }
+              } catch (e) {
+                // A 2xx with an unparseable body is NOT success: the server
+                // did not confirm the write. Count it as failed so the batch
+                // summary and retry path see it.
+                console.warn('Upload XHR response parse error:', e);
+                reject(new Error('Upload failed (bad server response)'));
+              }
+            } else {
+              const error = new Error(`HTTP ${xhr.status}`);
+              if (xhr.status === 429) error.retryAfter = Math.min(60, Math.max(1, Number(xhr.getResponseHeader('Retry-After')) || 10));
+              reject(error);
+            }
+          };
+
+          xhr.onerror = () => {
+            activeXhrs.delete(xhr);
+            inFlightBytes.delete(xhr);
+            if (cancelled) { reject(new Error('Cancelled')); return; }
+            reject(new Error('Network error'));
+          };
+          xhr.onabort = () => {
+            activeXhrs.delete(xhr);
+            inFlightBytes.delete(xhr);
+            reject(new Error('Cancelled'));
+          };
+          xhr.send(formData);
+        });
+        return;
+      } catch (e) {
+        if (cancelled || job.stopAfterCurrent) return;
+        if (e.retryAfter && attempt < 4) {
+          job.sub = 'Waiting for upload budget — retrying ' + label;
+          reportLoaded();
+          await new Promise(resolve => {
+            const w = { resolve, timer: null };
+            w.timer = setTimeout(() => { activeWaits.delete(w); resolve(); }, e.retryAfter * 1000);
+            activeWaits.add(w);
+          });
+          if (cancelled || job.stopAfterCurrent) return;
+          continue;
+        }
+        for (const item of batch) failedItems.push(item.name);
+        console.warn('Upload item failed:', e);
+        return;
+      }
+    }
+  };
+
+  if (batches.length === 1) {
+    await sendBatch(batches[0]);
+  } else {
+    const CONCURRENCY = Math.min(3, batches.length);
+    let nextIdx = 0;
+    const workers = [];
+    for (let w = 0; w < CONCURRENCY; w++) {
+      workers.push((async () => {
+        while (nextIdx < batches.length && !cancelled && !job.stopAfterCurrent) {
+          const batch = batches[nextIdx++];
+          await sendBatch(batch);
+        }
+      })());
+    }
+    await Promise.all(workers);
+  }
+
+  activeXhrs.clear();
+  activeWaits.clear();
   job.abort = null;
   if (cancelled || job.stopAfterCurrent) {
     txFinish(job, 'cancelled', completed ? completed + '/' + total + ' uploaded' : '');
@@ -351,7 +414,7 @@ async function uploadFileList(items) {
     txFinish(job, 'error', 'All ' + total + ' failed');
     toast('All ' + total + ' uploads failed', 'error');
   }
-  
+
   refreshFiles();
 }
 

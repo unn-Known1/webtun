@@ -70,6 +70,10 @@ function _paletteCommands() {
     { id: 'cmd:shortcuts', title: 'Keyboard Shortcuts', subtitle: 'View all WebTun shortcuts', badge: 'Command', run: () => { if (typeof openShortcuts === 'function') openShortcuts(); } },
     { id: 'cmd:launchpad', title: 'Toggle Launchpad', subtitle: 'Open workspace home dashboard', badge: 'Command', run: () => { if (typeof toggleLaunchpad === 'function') toggleLaunchpad(); } },
     { id: 'cmd:split-files', title: 'Toggle File Explorer', subtitle: 'Show or hide the file sidebar', badge: 'Command', run: () => { if (typeof toggleSidebar === 'function') toggleSidebar(); } },
+    { id: 'cmd:rail-files', title: 'Show Files Sidebar', subtitle: 'Switch left rail to File Explorer', badge: 'Command', run: () => { if (typeof selectRailPane === 'function') selectRailPane('files', { forceOpen: true }); } },
+    { id: 'cmd:rail-git', title: 'Show Git Sidebar', subtitle: 'Switch left rail to Source Control', badge: 'Command', run: () => { if (typeof selectRailPane === 'function') selectRailPane('git', { forceOpen: true }); } },
+    { id: 'cmd:rail-services', title: 'Show Services Sidebar', subtitle: 'Switch left rail to Services & Containers', badge: 'Command', run: () => { if (typeof selectRailPane === 'function') selectRailPane('services', { forceOpen: true }); } },
+    { id: 'cmd:rail-snippets', title: 'Show Snippets Sidebar', subtitle: 'Switch left rail to Snippets & History', badge: 'Command', run: () => { if (typeof selectRailPane === 'function') selectRailPane('snippets', { forceOpen: true }); } },
   ];
   const themes = ['system', 'tokyonight', 'light', 'catppuccin-latte', 'nord-light', 'solarized', 'gruvbox', 'dracula', 'monokai', 'oled'];
   for (const th of themes) {
@@ -364,7 +368,8 @@ function doFinderSearch() {
           score: 100,
           run: () => {
             if (item.isDir) {
-              if (typeof sidebarOpen !== 'undefined' && !sidebarOpen && typeof toggleSidebar === 'function') toggleSidebar();
+              if (typeof selectRailPane === 'function') selectRailPane('files', { forceOpen: true });
+              else if (typeof sidebarOpen !== 'undefined' && !sidebarOpen && typeof toggleSidebar === 'function') toggleSidebar();
               loadFiles(item.path);
             } else {
               openFileEditor(item.path);

@@ -7,7 +7,7 @@ let _servicesContainers = [];
 let _servicesSystemd = [];
 let _servicesRuntime = null;
 let _servicesSystemdAvail = { user: false, system: false };
-let _servicesLoading = false;
+let _servicesReqId = 0;
 let _svcLogSource = null;
 let _svcLogPaused = false;
 let _svcLogBuffer = [];
@@ -44,8 +44,9 @@ async function refreshServicesList() {
   const metaEl = document.getElementById('services-meta');
   const railListEl = document.getElementById('rail-services-list');
   const railMetaEl = document.getElementById('rail-services-meta');
-  if ((!listEl && !railListEl) || _servicesLoading) return;
-  _servicesLoading = true;
+  if (!listEl && !railListEl) return;
+  const reqId = ++_servicesReqId;
+  const tab = _servicesActiveTab;
   const setHtml = (html) => {
     if (listEl) listEl.innerHTML = html;
     if (railListEl) railListEl.innerHTML = html;
@@ -56,26 +57,28 @@ async function refreshServicesList() {
   };
   setHtml('<div class="svc-empty">Loading…</div>');
   try {
-    if (_servicesActiveTab === 'containers') {
+    if (tab === 'containers') {
       const r = await api('/api/services/containers');
-      if (r.error) { setHtml(`<div class="svc-empty">${esc(r.error)}</div>`); return; }
+      if (reqId !== _servicesReqId) return;
+      if (r.error) { setMeta(''); setHtml(`<div class="svc-empty">${esc(r.error)}</div>`); return; }
       _servicesRuntime = r.runtime || null;
       _servicesContainers = Array.isArray(r.containers) ? r.containers : [];
       setMeta(r.available ? `Runtime: ${r.runtime} · ${_servicesContainers.length}` : 'No Docker or Podman runtime detected');
       renderServicesList();
     } else {
-      const scope = _servicesActiveTab === 'systemd-system' ? 'system' : 'user';
+      const scope = tab === 'systemd-system' ? 'system' : 'user';
       const r = await api(`/api/services/units?scope=${encodeURIComponent(scope)}`);
-      if (r.error) { setHtml(`<div class="svc-empty">${esc(r.error)}</div>`); return; }
+      if (reqId !== _servicesReqId) return;
+      if (r.error) { setMeta(''); setHtml(`<div class="svc-empty">${esc(r.error)}</div>`); return; }
       _servicesSystemdAvail[scope] = !!r.available;
       _servicesSystemd = Array.isArray(r.units) ? r.units : [];
       setMeta(r.available ? `systemd (${scope}) · ${_servicesSystemd.length} units` : `systemctl (${scope}) unavailable`);
       renderServicesList();
     }
   } catch (e) {
+    if (reqId !== _servicesReqId) return;
+    setMeta('');
     setHtml(`<div class="svc-empty">${esc(e.message || 'Failed to load services')}</div>`);
-  } finally {
-    _servicesLoading = false;
   }
 }
 

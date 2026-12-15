@@ -184,6 +184,8 @@ function notifyTabOutput(tab) {
   try {
     if (!tab || tab.closed || tab.id === activeTabId) return;
     if (tab.type !== 'term') return;
+    if (tab._hasActivity) return;
+    tab._hasActivity = true;
     tab.el?.classList.add('has-activity');
     if (typeof refreshTileHeader === 'function') refreshTileHeader(tab);
   } catch {}
@@ -191,6 +193,7 @@ function notifyTabOutput(tab) {
 function notifyTabBell(tab) {
   try {
     if (!tab || tab.closed) return;
+    tab._hasActivity = false;
     if (tab.id !== activeTabId) { tab.el?.classList.add('has-bell'); tab.el?.classList.remove('has-activity'); }
     if (typeof refreshTileHeader === 'function') refreshTileHeader(tab);
   } catch {}
@@ -198,6 +201,7 @@ function notifyTabBell(tab) {
 function notifyTabExited(tab) {
   try {
     if (!tab || tab.closed) return;
+    tab._hasActivity = false;
     tab.el?.classList.add('is-exited');
     tab.el?.classList.remove('has-activity');
     if (typeof refreshTileHeader === 'function') refreshTileHeader(tab);
@@ -208,7 +212,10 @@ function clearTabExited(tab) {
   try { if (typeof refreshTileHeader === 'function' && tab) refreshTileHeader(tab); } catch {}
 }
 function clearTabBadges(tab) {
-  try { tab?.el?.classList.remove('has-activity', 'has-bell'); } catch {}
+  try {
+    if (tab) tab._hasActivity = false;
+    tab?.el?.classList.remove('has-activity', 'has-bell');
+  } catch {}
   try { if (typeof refreshTileHeader === 'function' && tab) refreshTileHeader(tab); } catch {}
 }
 
@@ -1051,7 +1058,7 @@ function newTab(title, sessionId, dir, opts = {}) {
   createTabButton(tab);
   createTerminalWrapper(tab);
   activateTab(id);
-  setTimeout(() => { initTerminal(tab); if (tilesMode) layoutTiles(); }, 50);
+  requestAnimationFrame(() => { if (!tab.closed) { initTerminal(tab); if (tilesMode) layoutTiles(); } });
   saveTabState();
   unpinLaunchpad();
   updateLaunchpad();
@@ -1467,6 +1474,10 @@ async function activateTab(id) {
     }
   } catch {}
   const tab = tabs.find(t => t.id === id);
+  if (tab) tab._lastActiveAt = Date.now();
+  if (tab && (!tab.type || tab.type === 'term') && tab.term && !tab._webglAddon && typeof ensureTabWebGL === 'function') {
+    ensureTabWebGL(tab);
+  }
   if (tab?.fitAddon) setTimeout(() => fitTerm(tab), 60);
   // Visiting a tab clears its unread/activity + bell badges.
   if (tab) clearTabBadges(tab);

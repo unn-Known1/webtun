@@ -351,9 +351,14 @@ async function fillPreviewPorts() {
 const _previewHintSeen = new Map();
 function scanPreviewHint(tab, text) {
   if (!text || tab.type !== 'term') return;
-  let m = String(text).match(/(?:https?:\/\/)?(?:localhost|127\.0\.0\.1):(\d{1,5})(\/\S*)?/i);
+  const s = typeof text === 'string' ? text : String(text);
+  if (s.indexOf(':') === -1) return;
+  const now = Date.now();
+  if (tab._lastPreviewScanAt && now - tab._lastPreviewScanAt < 250) return;
+  tab._lastPreviewScanAt = now;
+  let m = s.match(/(?:https?:\/\/)?(?:localhost|127\.0\.0\.1):(\d{1,5})(\/\S*)?/i);
   if (!m) {
-    const b = String(text).match(/(?:listening|running|started|ready|port|local:?)\D{0,20}:(\d{4,5})/i);
+    const b = s.match(/(?:listening|running|started|ready|port|local:?)\D{0,20}:(\d{4,5})/i);
     if (!b) return;
     m = [b[0], b[1], '/'];
   }

@@ -27,6 +27,8 @@ async function refreshGitPanel(dir, manual) {
   if (!section) return;
   if (typeof settings !== 'undefined' && settings.gitEnabled === false) { section.style.display = 'none'; return; }
   if (gitUnsupported || !dir) { if (gitUnsupported) section.style.display = 'none'; return; }
+  // Skip redundant background probes when navigating subfolders inside the same repository.
+  if (!manual && gitRepo && gitRoot && (dir === gitRoot || dir.startsWith(gitRoot + '/') || dir.startsWith(gitRoot + '\\'))) return;
   // Skip background probes when the explorer is hidden; collapse overlaps
   const _sb = document.getElementById('sidebar');
   if (!manual && _sb && _sb.classList.contains('hidden')) return;
@@ -45,39 +47,7 @@ async function refreshGitPanel(dir, manual) {
     _gitFetching = false;
   }
 }
-async function _refreshGitPanelInner(section, dir, manual) {
-  const myReq = ++_gitReq;
-  let st;
-  try {
-    st = await api(`/api/git/status?path=${encodeURIComponent(dir)}`);
-  } catch (e) {
-    if (manual) toast('Git refresh failed — ' + ((e && e.message) || 'network error'), 'error');
-    return;
-  }
-  if (myReq !== _gitReq) return;
-  if (!st || st.git === false) {
-    gitUnsupported = true; section.style.display = 'none';
-    if (manual) toast('git is not installed on the server', 'warning');
-    return;
-  }
-  // Transient failure (rate limit, timeout, 500) — keep previous state.
-  // Only an explicit isRepo:false means "not a repository".
-  if (st.error) {
-    if (manual) toast(st.error, 'warning');
-    return;
-  }
-  if (!st.isRepo) {
-    // Slim init affordance instead of hiding the section entirely
-    gitRepo = false; gitRoot = null;
-    section.style.display = '';
-    document.getElementById('git-panel').style.display = 'none';
-    document.getElementById('git-init-row').style.display = '';
-    document.getElementById('git-count').textContent = '';
-    document.getElementById('git-sync').textContent = '';
-    const rBadge = document.getElementById('rail-git-badge');
-    if (rBadge) { rBadge.textContent = ''; rBadge.classList.remove('show'); }
-    return;
-  }
+function applyGitStatusUI(section, st) {
   gitRepo = true; gitRoot = st.root;
   const operationRow = document.getElementById('git-operation-row');
   if (operationRow) operationRow.hidden = !st.operation;
@@ -96,17 +66,72 @@ async function _refreshGitPanelInner(section, dir, manual) {
   else document.getElementById('git-sync').removeAttribute('title');
   const total = st.staged.length + st.unstaged.length + st.untracked.length + st.unmerged.length;
   renderGitCount(total, st.totalAdded, st.totalDeleted);
-  if (!gitOpen) return; // collapsed: header numbers set, skip detail fetches
-  renderGitFiles(st);
+  if (gitOpen) renderGitFiles(st);
+}
+async function refreshGitStatusOnly() {
+  const section = document.getElementById('git-section');
+  if (!section || !gitRoot) return refreshGitPanel(currentPath, true);
+  const myReq = ++_gitReq;
   try {
-    const b = await api(`/api/git/branches?path=${encodeURIComponent(st.root)}`);
+    const st = await api(`/api/git/status?path=${encodeURIComponent(gitRoot)}`);
     if (myReq !== _gitReq) return;
-    renderGitBranches((b && b.branches) || [], st);
-  } catch (e) { console.warn('Git branches refresh failed:', e); }
-  refreshGitStash(myReq);
-  refreshGitLog(myReq);
-  refreshGitIdentity(false, myReq);
-  refreshGitTags(myReq);
+    if (!st || st.error || !st.isRepo) return refreshGitPanel(currentPath, true);
+    applyGitStatusUI(section, st);
+  } catch {
+    refreshGitPanel(currentPath, true);
+  }
+}
+async function _refreshGitPanelInner(section, dir, manual) {
+  const myReq = ++_gitReq;
+  let sum;
+  try {
+    const n = gitLogFull ? 20 : 5;
+    sum = await api(`/api/git/summary?path=${encodeURIComponent(dir)}&n=${n}`);
+  } catch (e) {
+    if (manual) toast('Git refresh failed — ' + ((e && e.message) || 'network error'), 'error');
+    return;
+  }
+  if (myReq !== _gitReq) return;
+  if (!sum || sum.git === false) {
+    gitUnsupported = true; section.style.display = 'none';
+    if (manual) toast('git is not installed on the server', 'warning');
+    return;
+  }
+  // Transient failure (rate limit, timeout, 500) — keep previous state.
+  // Only an explicit isRepo:false means "not a repository".
+  if (sum.error) {
+    if (manual) toast(sum.error, 'warning');
+    return;
+  }
+  if (!sum.isRepo) {
+    // Slim init affordance instead of hiding the section entirely
+    gitRepo = false; gitRoot = null;
+    section.style.display = '';
+    document.getElementById('git-panel').style.display = 'none';
+    document.getElementById('git-init-row').style.display = '';
+    document.getElementById('git-count').textContent = '';
+    document.getElementById('git-sync').textContent = '';
+    const rBadge = document.getElementById('rail-git-badge');
+    if (rBadge) { rBadge.textContent = ''; rBadge.classList.remove('show'); }
+    return;
+  }
+  const st = sum.status || sum;
+  if (!st || !Array.isArray(st.staged)) return;
+  applyGitStatusUI(section, st);
+  if (!gitOpen) return; // collapsed: header numbers set, skip detail renders
+  if (Array.isArray(sum.branches)) renderGitBranches(sum.branches, st);
+  if (Array.isArray(sum.stashes)) renderGitStashesList(sum.stashes);
+  else refreshGitStash(myReq);
+  if (sum.log && Array.isArray(sum.log.commits)) renderGitLogData(sum.log, 0);
+  else refreshGitLog(myReq);
+  if (sum.identity) renderGitIdentityData(sum.identity, false);
+  else refreshGitIdentity(false, myReq);
+  const panel = document.getElementById('git-panel');
+  const wantTags = !(panel && panel.classList.contains('git-simple') && !panel.classList.contains('show-rare'));
+  if (wantTags) {
+    if (Array.isArray(sum.tags)) renderGitTagsList(sum.tags);
+    else refreshGitTags(myReq);
+  }
 }
 function renderGitBranches(branches, st) {
   const sel = document.getElementById('git-branch-sel');
@@ -228,15 +253,13 @@ async function gitStashAction(action, ref) {
 async function gitStashPop(ref) {
   return gitStashAction('pop', ref);
 }
-async function refreshGitStash(myReq) {
+function renderGitStashesList(rawList) {
   const box = document.getElementById('git-stash-list');
   const cnt = document.getElementById('git-stash-count');
-  if (!box || !gitRoot) return;
-  const r = await api(`/api/git/stash?path=${encodeURIComponent(gitRoot)}`);
-  if (myReq !== undefined && myReq !== _gitReq) return;
-  const list = ((r && r.stashes) || []).slice(0, 10);
+  if (!box) return;
+  const list = (rawList || []).slice(0, 10);
   box.innerHTML = '';
-  cnt.textContent = list.length ? list.length + (list.length === 1 ? ' stash' : ' stashes') : '';
+  if (cnt) cnt.textContent = list.length ? list.length + (list.length === 1 ? ' stash' : ' stashes') : '';
   for (const s of list) {
     const d = document.createElement('div');
     d.className = 'git-stash-item';
@@ -264,6 +287,12 @@ async function refreshGitStash(myReq) {
     box.appendChild(d);
   }
 }
+async function refreshGitStash(myReq) {
+  if (!document.getElementById('git-stash-list') || !gitRoot) return;
+  const r = await api(`/api/git/stash?path=${encodeURIComponent(gitRoot)}`);
+  if (myReq !== undefined && myReq !== _gitReq) return;
+  renderGitStashesList((r && r.stashes) || []);
+}
 const gitAbs = (rel) => {
   const sep = gitRoot.includes('\\') ? '\\' : '/';
   return gitRoot.replace(/[\\/]+$/, '') + sep + String(rel || '').replace(/^[/\\]+/, '');
@@ -275,7 +304,7 @@ async function gitDiscardFile(rel) {
   const r = await api('/api/git/discard', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: gitRoot, files: [rel] }) });
   if (!r || r.error) { toast((r && r.error) || 'Discard failed', 'error'); return; }
   toast('Discarded ' + rel, 'success');
-  refreshGitPanel(currentPath);
+  refreshGitStatusOnly();
 }
 async function gitDeleteUntracked(rel) {
   if (!gitRoot) return;
@@ -480,7 +509,7 @@ async function gitStageOp(op, files) {
   if (!gitRoot) return;
   const r = await api(`/api/git/${op}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: gitRoot, files }) });
   if (r && r.error) toast(r.error, 'error');
-  refreshGitPanel(currentPath);
+  refreshGitStatusOnly();
 }
 async function gitCommit() {
   if (!gitRoot) return;
@@ -547,12 +576,9 @@ function gitIdentityError(msg) {
   return /identity|user\.name|user\.email|Author identity|empty ident/i.test(msg || '');
 }
 let _gitIdentCheckedRoot = null;
-async function refreshGitIdentity(force, myReq) {
+function renderGitIdentityData(r, force) {
   const row = document.getElementById('git-identity-row');
-  if (!row || !gitRoot) return;
-  if (!force && _gitIdentCheckedRoot === gitRoot && row.style.display === 'none') return;
-  const r = await api(`/api/git/identity?path=${encodeURIComponent(gitRoot)}`);
-  if (myReq !== undefined && myReq !== _gitReq) return;
+  if (!row) return;
   const missing = !r || r.error || !r.name || !r.email;
   if (missing || force) {
     row.style.display = 'flex';
@@ -566,6 +592,14 @@ async function refreshGitIdentity(force, myReq) {
     row.style.display = 'none';
     _gitIdentCheckedRoot = gitRoot;
   }
+}
+async function refreshGitIdentity(force, myReq) {
+  const row = document.getElementById('git-identity-row');
+  if (!row || !gitRoot) return;
+  if (!force && _gitIdentCheckedRoot === gitRoot && row.style.display === 'none') return;
+  const r = await api(`/api/git/identity?path=${encodeURIComponent(gitRoot)}`);
+  if (myReq !== undefined && myReq !== _gitReq) return;
+  renderGitIdentityData(r, force);
 }
 async function gitSaveIdentity() {
   if (!gitRoot) return;
@@ -614,15 +648,11 @@ async function gitReset() {
   toast('Reset (' + r.mode + ') to ' + r.hash, 'success');
   refreshGitPanel(currentPath);
 }
-async function refreshGitTags(myReq) {
+function renderGitTagsList(rawTags) {
   const box = document.getElementById('git-tags-list');
-  if (!box || !gitRoot) return;
-  const panel = document.getElementById('git-panel');
-  if (panel && panel.classList.contains('git-simple') && !panel.classList.contains('show-rare')) return;
-  const r = await api(`/api/git/tags?path=${encodeURIComponent(gitRoot)}`);
-  if (myReq !== undefined && myReq !== _gitReq) return;
+  if (!box) return;
   box.innerHTML = '';
-  const tags = ((r && r.tags) || []).slice(0, 10);
+  const tags = (rawTags || []).slice(0, 10);
   for (const name of tags) {
     const d = document.createElement('div');
     d.className = 'git-tag-item';
@@ -639,6 +669,15 @@ async function refreshGitTags(myReq) {
     d.appendChild(b);
     box.appendChild(d);
   }
+}
+async function refreshGitTags(myReq) {
+  const box = document.getElementById('git-tags-list');
+  if (!box || !gitRoot) return;
+  const panel = document.getElementById('git-panel');
+  if (panel && panel.classList.contains('git-simple') && !panel.classList.contains('show-rare')) return;
+  const r = await api(`/api/git/tags?path=${encodeURIComponent(gitRoot)}`);
+  if (myReq !== undefined && myReq !== _gitReq) return;
+  renderGitTagsList((r && r.tags) || []);
 }
 async function gitTagCreate() {
   if (!gitRoot) return;
@@ -710,23 +749,18 @@ async function hunkOp(file, index, cached, expected) {
   if (!r || r.error) {
     toast((r && r.error) || 'Hunk failed', 'error');
     // The hunk moved or vanished — re-render the list so the buttons match disk.
-    if (/refresh and retry/i.test((r && r.error) || '')) refreshGitPanel(currentPath);
+    if (/refresh and retry/i.test((r && r.error) || '')) refreshGitStatusOnly();
     return;
   }
   toast(cached ? 'Hunk unstaged' : 'Hunk staged', 'success');
-  refreshGitPanel(currentPath);
+  refreshGitStatusOnly();
 }
 let gitLogFull = false;
 let gitLogOffset = 0;
 let gitLogRequest = 0;
-async function refreshGitLog(myReq, offset = 0) {
+function renderGitLogData(r, offset = 0) {
   const box = document.getElementById('git-log');
-  if (!box || !gitRoot) return;
-  const n = gitLogFull ? 20 : 5;
-  const request = ++gitLogRequest, root = gitRoot;
-  const r = await api(`/api/git/log?path=${encodeURIComponent(root)}&n=${n}&skip=${offset}`);
-  if (request !== gitLogRequest || root !== gitRoot) return;
-  if (myReq !== undefined && myReq !== _gitReq) return;
+  if (!box) return;
   gitLogOffset = offset;
   box.innerHTML = '';
   const foot = document.getElementById('git-foot-row');
@@ -765,6 +799,16 @@ async function refreshGitLog(myReq, offset = 0) {
   if (gitLogOffset) pageButton('Newer commits', Math.max(0, gitLogOffset - 20));
   if (r.hasMore) pageButton('Older commits', r.next);
   updateGitFootRow();
+}
+async function refreshGitLog(myReq, offset = 0) {
+  const box = document.getElementById('git-log');
+  if (!box || !gitRoot) return;
+  const n = gitLogFull ? 20 : 5;
+  const request = ++gitLogRequest, root = gitRoot;
+  const r = await api(`/api/git/log?path=${encodeURIComponent(root)}&n=${n}&skip=${offset}`);
+  if (request !== gitLogRequest || root !== gitRoot) return;
+  if (myReq !== undefined && myReq !== _gitReq) return;
+  renderGitLogData(r, offset);
 }
 async function openGitShow(hash) {
   if (!gitRoot || !hash) return;
@@ -805,17 +849,21 @@ async function openGitReadonly(title, content, status) {
     textarea.readOnly = true;
     textarea.style.display = '';
   }
-  // Colorize diff lines (additions green, deletions red, hunks accent)
-  try {
-    const n = Math.min(cm ? cm.lineCount() : 0, 10000);
-    for (let i = 0; i < n; i++) {
-      const t = cm.getLine(i) || '';
-      if (t.startsWith('+++') || t.startsWith('---')) cm.addLineClass(i, 'background', 'diff-hunk');
-      else if (t[0] === '+') cm.addLineClass(i, 'background', 'diff-add');
-      else if (t[0] === '-') cm.addLineClass(i, 'background', 'diff-del');
-      else if (t.startsWith('@@') || t.startsWith('diff --git')) cm.addLineClass(i, 'background', 'diff-hunk');
-    }
-  } catch {}
+  // Colorize diff lines in a single batched CodeMirror layout pass
+  if (cm) {
+    try {
+      const n = Math.min(cm.lineCount(), 10000);
+      cm.operation(() => {
+        for (let i = 0; i < n; i++) {
+          const t = cm.getLine(i) || '';
+          if (t.startsWith('+++') || t.startsWith('---')) cm.addLineClass(i, 'background', 'diff-hunk');
+          else if (t[0] === '+') cm.addLineClass(i, 'background', 'diff-add');
+          else if (t[0] === '-') cm.addLineClass(i, 'background', 'diff-del');
+          else if (t.startsWith('@@') || t.startsWith('diff --git')) cm.addLineClass(i, 'background', 'diff-hunk');
+        }
+      });
+    } catch {}
+  }
   updateEditorDirty();
   const preview = document.getElementById('editor-preview');
   preview.classList.remove('active');
@@ -859,7 +907,7 @@ async function openFileGitHistory(filePath) {
   if (!targetPath) { toast('Open a file first to inspect its Git history', 'info'); return; }
   const dir = targetPath.replace(/[\\/][^\\/]+$/, '') || currentPath;
   const fname = targetPath.split(/[\\/]/).pop() || targetPath;
-  const nameEl = document.getElementById('file-history-name');
+  const nameEl = document.getElementById('file-history-title') || document.getElementById('file-history-name');
   const listEl = document.getElementById('file-history-list');
   const diffEl = document.getElementById('file-history-diff');
   if (nameEl) nameEl.textContent = fname;

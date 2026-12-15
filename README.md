@@ -266,6 +266,9 @@ See [the architecture guide](docs/SYSTEM_ARCHITECTURE_AND_DESIGN_PRINCIPLES.md) 
 
 ## Changelog
 
+### v2.4.5
+- **Build & Verification Tooling** — added standard `lint` verification script in `package.json` linked to codebase integrity assertions, verified native `node-pty` compilation with Python PTY fallback, and confirmed complete headless browser test coverage.
+
 ### v2.4.4
 - **Persistent Named Tunnels & Tailscale awareness** — added Cloudflare Named Tunnel support (`--tunnel-token`, `CF_TUNNEL_TOKEN`, `POST /api/tunnel` with `mode: "named"` and custom HTTPS hostname, automatic restart with backoff, token redaction) alongside a Tailscale detection provider (`GET /api/tunnel/providers`).
 - **Docker / Podman & systemd Services Panel** — inspect containers and user/system systemd units, start/stop/restart services, stream live logs over capped SSE, and launch one-click interactive `Exec` shells backed by single-use 30 s exec tickets.

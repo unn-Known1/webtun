@@ -67,6 +67,7 @@ function sendTerminalInput(tab, text) {
 }
 
 function terminalGeneratedInput(text) {
+  if (!text || text.charCodeAt(0) !== 0x1b) return false;
   return /^(?:\x1b\[[?>=]?[0-9;]*[cRnsuIOtT]|\x1b\[\?[0-9;]+\$y|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\))+$/.test(text);
 }
 
@@ -181,6 +182,9 @@ function connectWebSocket(tab, isReconnect = false) {
       if (typeof updateModifierButtons === 'function') updateModifierButtons();
     }
 
+    // Dispatch keystrokes to WebSocket immediately before history bookkeeping
+    sendTerminalInput(tab, data);
+
     // On Enter, capture the command for history
     for (let i = 0; i < data.length; i++) {
       const ch = data.charCodeAt(i);
@@ -217,8 +221,6 @@ function connectWebSocket(tab, isReconnect = false) {
         } catch {}
       }
     }
-    // Chunked send (server caps input per message)
-    sendTerminalInput(tab, data);
 
     trackTermKeystrokes(tab, data);
   };
@@ -331,10 +333,72 @@ function connectWebSocket(tab, isReconnect = false) {
     }
   }
 
+  // Client xterm watermark ACK (0x04 + uint32LE) prevents UI freezes during huge output floods.
+  const ACK_CHUNK = 65536;
+  let ackAccum = 0;
+  const ackBuf = new ArrayBuffer(5);
+  const ackView = new DataView(ackBuf);
+  ackView.setUint8(0, 0x04);
+  function ackWritten(byteLen) {
+    if (!byteLen) return;
+    ackAccum += byteLen;
+    if (ackAccum >= ACK_CHUNK && ws.readyState === WebSocket.OPEN) {
+      ackView.setUint32(1, ackAccum, true);
+      ackAccum = 0;
+      ws.send(ackBuf);
+    }
+  }
+  let decoderDirty = false;
+  const previewTailDecoder = new TextDecoder();
+
+  function hasOscOrDcsBytes(u8) {
+    const len = u8.length;
+    for (let i = 0; i < len; i++) {
+      if (u8[i] === 0x1b) {
+        if (i + 1 >= len) return true; // trailing bare ESC might split an introducer
+        const next = u8[i + 1];
+        if (next === 0x5d || next === 0x50) return true; // ESC ] (OSC) or ESC P (DCS)
+      }
+    }
+    return false;
+  }
+
   function processTerminalOutput(data) {
+    const rawByteLen = typeof data === 'string' ? data.length : (data ? data.byteLength : 0);
+    // Zero-decode binary fast path: normal text + CSI color/cursor codes (no OSC/DCS)
+    // go straight to xterm.js as Uint8Array, skipping TextDecoder + string allocations.
+    if (data instanceof Uint8Array && !oscBuf && !decoderDirty && data.length > 0 && data[data.length - 1] < 0x80 && !hasOscOrDcsBytes(data)) {
+      if (tab._initialPromptPending) clearTimeout(tab._initialPromptTimer);
+      const needsPromptCheck = !!tab._initialPromptPending;
+      tab.term.write(data, () => {
+        if (needsPromptCheck) redrawInitialPrompt(tab, ws);
+        ackWritten(rawByteLen);
+      });
+      // Throttled preview hint check: only decode tail bytes if ':' (0x3a) is present.
+      const now = Date.now();
+      if (!tab._lastPreviewScanAt || now - tab._lastPreviewScanAt >= 250) {
+        const tailStart = data.length > 2000 ? data.length - 2000 : 0;
+        let hasColon = false;
+        for (let k = tailStart; k < data.length; k++) {
+          if (data[k] === 0x3a) { hasColon = true; break; }
+        }
+        if (hasColon) {
+          try { scanPreviewHint(tab, previewTailDecoder.decode(data.subarray(tailStart))); } catch {}
+        }
+      }
+      try { if (typeof notifyTabOutput === 'function') notifyTabOutput(tab); } catch {}
+      return;
+    }
+
     let chunk;
-    if (typeof data === 'string') chunk = data;
-    else { try { chunk = tab._termDecoder.decode(data, { stream: true }); } catch { chunk = new TextDecoder().decode(data); } }
+    if (typeof data === 'string') {
+      chunk = data;
+    } else {
+      try { chunk = tab._termDecoder.decode(data, { stream: true }); }
+      catch { chunk = new TextDecoder().decode(data); }
+      // If chunk ended on an ASCII byte, the streaming decoder has no pending UTF-8 bytes.
+      decoderDirty = data.length > 0 && data[data.length - 1] >= 0x80;
+    }
     const str = oscBuf + chunk;
     oscBuf = '';
     // Fast path: no escape sequences to parse — skip the ESC scanner, but still
@@ -427,33 +491,40 @@ function connectWebSocket(tab, isReconnect = false) {
       }
     }
     if (out) {
-      clearTimeout(tab._initialPromptTimer);
-      tab.term.write(out, () => redrawInitialPrompt(tab, ws));
-      try { scanPreviewHint(tab, out.slice(-2000)); } catch {}
+      if (tab._initialPromptPending) clearTimeout(tab._initialPromptTimer);
+      const needsPromptCheck = !!tab._initialPromptPending;
+      tab.term.write(out, () => {
+        if (needsPromptCheck) redrawInitialPrompt(tab, ws);
+        ackWritten(rawByteLen);
+      });
+      try { scanPreviewHint(tab, out.length > 2000 ? out.slice(-2000) : out); } catch {}
       try { if (typeof notifyTabOutput === 'function') notifyTabOutput(tab); } catch {}
+    } else {
+      ackWritten(rawByteLen);
     }
   }
 
-  // Defensive: ws.binaryType is set to 'arraybuffer' right after construction,
-  // but a Blob frame (or an unexpected string frame) must not throw inside the
-  // message handler — that would kill the socket handler mid-session.
-  ws.onmessage = async e => {
-    let buf;
-    if (e.data instanceof ArrayBuffer) {
-      buf = new Uint8Array(e.data);
-    } else if (typeof Blob !== 'undefined' && e.data instanceof Blob) {
-      try { buf = new Uint8Array(await e.data.arrayBuffer()); } catch { return; }
-    } else if (typeof e.data === 'string') {
-      buf = new TextEncoder().encode(e.data);
-    } else {
-      return;
-    }
-    if (!buf.length) return;
-    const type = buf[0], payload = buf.slice(1);
+  function handleWsBinaryFrame(buf) {
+    if (!buf || !buf.length) return;
+    const type = buf[0];
+    const payload = buf.subarray(1);
     if (type === 0x00) processTerminalOutput(payload);
     else if (type === 0x01) { tab.processExited = true; tab.term.writeln('\r\n\x1b[31m[Process exited — use Restart to start a new shell]\x1b[0m'); try { if (typeof notifyTabExited === 'function') notifyTabExited(tab); } catch {} }
     else if (type === 0x02) tab.term.writeln('\r\n\x1b[31m' + new TextDecoder().decode(payload) + '\x1b[0m');
     else if (type === 0x03) handleClientEvent(payload);
+  }
+
+  // Synchronous on the standard ArrayBuffer hot path (avoids async Promise microtask
+  // allocation on every WS frame), with Blob/string fallbacks preserved.
+  ws.onmessage = e => {
+    const raw = e.data;
+    if (raw instanceof ArrayBuffer) {
+      handleWsBinaryFrame(new Uint8Array(raw));
+    } else if (typeof Blob !== 'undefined' && raw instanceof Blob) {
+      raw.arrayBuffer().then(ab => handleWsBinaryFrame(new Uint8Array(ab))).catch(() => {});
+    } else if (typeof raw === 'string') {
+      handleWsBinaryFrame(_wsInputEncoder.encode(raw));
+    }
   };
 
 // Server-pushed security events (0x03 JSON): new-login alerts, session-revoked kicks.
@@ -643,6 +714,42 @@ function manualReconnect() {
     }
   });
 }
+// GPU-accelerated renderer with dynamic LRU handoff: keeps up to 4 live WebGL
+// contexts (staying safely under browser ~16-context budgets) while ensuring the
+// active terminal gets GPU acceleration even when >4 tabs are open.
+function ensureTabWebGL(tab) {
+  if (!tab || tab.closed || !tab.term || tab._webglAddon) return;
+  if (typeof WebglAddon === 'undefined' || !WebglAddon.WebglAddon) return;
+  const allTabs = typeof tabs !== 'undefined' ? tabs : [];
+  const glTabs = allTabs.filter(t => t && !t.closed && t._webglAddon);
+  if (glTabs.length >= 4) {
+    // Only evict an inactive tab when not in tile mode (where multiple panes are visible)
+    if (typeof tilesMode !== 'undefined' && tilesMode) return;
+    const candidates = glTabs
+      .filter(t => t.id !== tab.id && t.id !== activeTabId)
+      .sort((a, b) => (a._lastActiveAt || 0) - (b._lastActiveAt || 0));
+    if (!candidates.length) return;
+    const victim = candidates[0];
+    try { victim._webglAddon.dispose(); } catch {}
+    victim._webglAddon = null;
+    try { victim.term?.refresh(0, victim.term.rows - 1); } catch {}
+  }
+  try {
+    const term = tab.term;
+    const webglAddon = new WebglAddon.WebglAddon();
+    webglAddon.onContextLoss(() => {
+      // Context lost: dispose the GL addon and fall back to the canvas
+      // renderer (leave its canvas alone — removing it blanks the term).
+      try { webglAddon.dispose(); } catch {}
+      tab._webglAddon = null;
+      try { term.refresh(0, term.rows - 1); } catch {}
+      try { toast('3D renderer lost its context — using canvas fallback', 'warning'); } catch {}
+    });
+    term.loadAddon(webglAddon);
+    tab._webglAddon = webglAddon;
+  } catch (_) {}
+}
+
 function initTerminal(tab) {
   if (typeof Terminal === 'undefined') {
     tab._termInitRetries = (tab._termInitRetries || 0) + 1;
@@ -686,27 +793,8 @@ function initTerminal(tab) {
     }
   } catch (_) {}
 
-  // GPU-accelerated renderer — falls back to canvas if WebGL unavailable.
-  // Guard counts LIVE WebGL contexts (not just tabs), so init churn can never
-  // exhaust the browser's ~16-context budget.
-  const liveGL = (typeof tabs !== 'undefined' ? tabs : []).filter(t => t && t._webglAddon).length;
-  if (liveGL < 4 && typeof WebglAddon !== 'undefined' && WebglAddon.WebglAddon) {
-    try {
-      const webglAddon = new WebglAddon.WebglAddon();
-      webglAddon.onContextLoss(() => {
-        // Context lost: dispose the GL addon and fall back to the canvas
-        // renderer (leave its canvas alone — removing it blanks the term).
-        try { webglAddon.dispose(); } catch {}
-        tab._webglAddon = null;
-        try { term.refresh(0, term.rows - 1); } catch {}
-        try { toast('3D renderer lost its context — using canvas fallback', 'warning'); } catch {}
-      });
-      term.loadAddon(webglAddon);
-      tab._webglAddon = webglAddon;
-    } catch (_) {}
-  }
-
   term.open(tab.wrapper);
+  ensureTabWebGL(tab);
 
   // Keep TUI wheel events in xterm so alternate-screen apps receive their
   // expected arrow keys or mouse reports. For shell scrollback, preserve

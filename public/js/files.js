@@ -41,14 +41,34 @@ function setFileListLoading(on) {
 // folder fetch and re-render the old path). Foreground calls set the flag;
 // background ticks back off while one is in flight.
 let _fgLoadActive = false;
+const _dirClientCache = new Map();
+const _DIR_CLIENT_CACHE_MAX = 32;
+let lastFilesData = null;
+
+function invalidateDirClientCache(dir) {
+  if (!dir) { _dirClientCache.clear(); return; }
+  _dirClientCache.delete(dir);
+  const norm = String(dir).replace(/[\\/]+$/, '');
+  if (norm !== dir) _dirClientCache.delete(norm);
+}
+
+function cacheDirData(dir, data) {
+  if (!dir || !data || !Array.isArray(data.files)) return;
+  if (_dirClientCache.has(dir)) _dirClientCache.delete(dir);
+  _dirClientCache.set(dir, { data, at: Date.now() });
+  while (_dirClientCache.size > _DIR_CLIENT_CACHE_MAX) {
+    _dirClientCache.delete(_dirClientCache.keys().next().value);
+  }
+}
+
 async function loadFiles(dir, opts = {}) {
   const bg = !!(opts && opts.background);
   if (bg && _fgLoadActive) return;
   _fgLoadActive = !bg;
-  try { return await _loadFilesInner(dir); }
+  try { return await _loadFilesInner(dir, opts); }
   finally { _fgLoadActive = false; }
 }
-async function _loadFilesInner(dir) {
+async function _loadFilesInner(dir, opts = {}) {
   try { if (typeof abortThumbs === 'function') abortThumbs(); } catch {}
   if (loadFilesAbortController) loadFilesAbortController.abort();
   loadFilesAbortController = new AbortController();
@@ -68,7 +88,30 @@ async function _loadFilesInner(dir) {
 
   const list = document.getElementById('file-list');
 
-  setFileListLoading(true);
+  // Stale-While-Revalidate: paint cached directory immediately on navigation
+  // and revalidate in the background without flashing skeleton rows.
+  const cached = !opts.noCache && dir && dir !== prevPath ? _dirClientCache.get(dir) : null;
+  let usedCache = false;
+  if (cached && cached.data && Array.isArray(cached.data.files)) {
+    usedCache = true;
+    if (shouldPushHistory) {
+      navHistory.push(prevPath);
+      if (navHistory.length > NAV_HISTORY_MAX) navHistory.splice(0, navHistory.length - NAV_HISTORY_MAX);
+      navForwardHistory = [];
+    }
+    currentPath = cached.data.path || dir;
+    document.getElementById('path-input').value = currentPath;
+    renderExplorerPath(currentPath);
+    saveCurrentPath();
+    refreshGitPanel(currentPath);
+    currentParent = cached.data.parent || '';
+    lastFilesData = cached.data;
+    renderFileListData(cached.data, currentPath, prevPath);
+    updateBackBtn();
+  } else {
+    setFileListLoading(true);
+  }
+
   let data;
   try {
     data = await api(`/api/files?path=${encodeURIComponent(dir)}`, { signal: loadFilesAbortController.signal });
@@ -78,6 +121,7 @@ async function _loadFilesInner(dir) {
     if (seq !== _loadSeq) return false;
     if (e.name === 'AbortError') { setFileListLoading(false); return false; }
     setFileListLoading(false);
+    if (usedCache) return true;
     const errorDiv = document.createElement('div');
     errorDiv.className = 'file-list-empty file-list-error';
     errorDiv.setAttribute('role', 'alert');
@@ -94,6 +138,7 @@ async function _loadFilesInner(dir) {
   if (!data.files) {
     if (seq !== _loadSeq) return false;
     setFileListLoading(false);
+    invalidateDirClientCache(dir);
     const msg = data.error || 'Failed to load directory';
     // Revert optimistic path — don't save failed dir
     // Show error instead of silent bounce
@@ -123,19 +168,32 @@ async function _loadFilesInner(dir) {
   if (seq !== _loadSeq) return false;
 
   // Success — now update history and UI state
-  if (shouldPushHistory) {
+  if (shouldPushHistory && !usedCache) {
     navHistory.push(prevPath);
     if (navHistory.length > NAV_HISTORY_MAX) navHistory.splice(0, navHistory.length - NAV_HISTORY_MAX);
     navForwardHistory = [];
   }
 
   currentPath = data.path || dir;
+  cacheDirData(currentPath, data);
+  if (dir !== currentPath) cacheDirData(dir, data);
+  lastFilesData = data;
   document.getElementById('path-input').value = currentPath;
   renderExplorerPath(currentPath);
   saveCurrentPath();
   refreshGitPanel(currentPath);
 
   currentParent = data.parent || '';
+  renderFileListData(data, currentPath, usedCache ? currentPath : prevPath);
+  updateBackBtn();
+  setFileListLoading(false);
+  try { if (typeof syncFileWatchSubscriptions === 'function') syncFileWatchSubscriptions(); } catch {}
+  return true;
+}
+
+function renderFileListData(data, dir, prevPath) {
+  const list = document.getElementById('file-list');
+  if (!list || !data || !Array.isArray(data.files)) return;
 
   // Map existing DOM children by dataset.path
   const oldMap = new Map();
@@ -191,7 +249,8 @@ async function _loadFilesInner(dir) {
       e.preventDefault();
       fileSort.dir = -fileSort.dir;
       saveFileSort();
-      if (currentPath) loadFiles(currentPath);
+      if (lastFilesData && currentPath) renderFileListData(lastFilesData, currentPath, currentPath);
+      else if (currentPath) loadFiles(currentPath);
     });
     fragment.appendChild(gd);
   };
@@ -333,11 +392,6 @@ async function _loadFilesInner(dir) {
       '</div>';
     list.appendChild(empty);
   }
-
-  updateBackBtn();
-  setFileListLoading(false);
-  try { if (typeof syncFileWatchSubscriptions === 'function') syncFileWatchSubscriptions(); } catch {}
-  return true;
 }
 
 // ── Windowed File List Virtualizer (F-08 Phase 1) ──
@@ -375,7 +429,7 @@ function _buildVflRow(entry) {
   if (f.isSymlink) meta += (meta ? ' · link' : 'link');
   const el = makeFileItem(f.name, f.isDir, f.path, { icon, meta, kind, link: f.isSymlink, download: !f.isDir, thumb });
   if (thumb) el.dataset.thumb = thumb;
-  if (selectedFiles.includes(f.path)) {
+  if (selectedFilesSet.has(f.path)) {
     el.classList.add('selected');
     el.setAttribute('aria-selected', 'true');
   }
@@ -468,7 +522,8 @@ function cycleFileSort() {
   fileSort.key = _sortCycle[(i + 1) % _sortCycle.length];
   fileSort.dir = fileSort.key === 'name' ? 1 : -1;
   saveFileSort();
-  if (currentPath) loadFiles(currentPath);
+  if (lastFilesData && currentPath) renderFileListData(lastFilesData, currentPath, currentPath);
+  else if (currentPath) loadFiles(currentPath);
 }
 
 // Single source of truth for extension → kind, shared by fileKind() (tile colour)
@@ -809,7 +864,10 @@ function setupFileListContextMenu() {
 }
 
 function refreshFiles() {
-  if (currentPath) loadFiles(currentPath);
+  if (currentPath) {
+    invalidateDirClientCache(currentPath);
+    loadFiles(currentPath, { noCache: true });
+  }
 }
 function navigateTo(p) {
   if (!p || !String(p).trim()) return loadFiles(homeDir);
@@ -1541,36 +1599,87 @@ async function pasteFile(destDir, conflictMode, resumeFrom) {
     const files = allFiles.slice(startIdx);
     const isCopy = fsClipboard.action === 'copy';
     const ep = isCopy ? '/api/files/copy' : '/api/files/move';
+    const batchEp = isCopy ? '/api/files/batch-copy' : '/api/files/batch-move';
     const kind = isCopy ? 'copy' : 'move';
     // Reattach to the paused job after a conflict choice (Phase 2).
     let job = (isResume && _resumeJobId && Transfers.jobs.get(_resumeJobId)) || null;
     _resumeJobId = null;
     if (job && job.status === 'waiting') { job.status = 'active'; job.sub = ''; }
     if (!job) {
+      // Skip slow preflight stat/dirSize round-trips — start the copy/move immediately.
       job = txCreate(kind, (isCopy ? 'Copy ' : 'Move ') + (allFiles.length === 1 ? allFiles[0].name : allFiles.length + ' items'), { filesTotal: allFiles.length });
-      job.sub = 'Calculating size…';
-      // Best-effort byte preflight via quick metadata calls; never blocks the op.
-      try {
-        let bytes = 0, ok = true;
-        for (const f of allFiles) {
-          const st = await api(`/api/files/stat?path=${encodeURIComponent(f.path)}&follow=1`);
-          if (st && typeof st.size === 'number' && !st.isDirectory && !st.error) { f._size = st.size; bytes += st.size; }
-          else if (st && st.isDirectory && !st.error) {
-            const z = await api(`/api/files/size?path=${encodeURIComponent(f.path)}`);
-            if (z && typeof z.size === 'number' && !z.error) { f._size = z.size; bytes += z.size; } else ok = false;
-          } else ok = false;
-        }
-        if (ok && bytes > 0) job.total = bytes;
-        else job.sub = '';
-      } catch { job.sub = ''; }
+      job._donePaths = new Set();
       txRender(true);
     }
+    if (!job._donePaths) job._donePaths = new Set();
     let succeeded = (isResume && job._ok) || 0;
     let failed = (isResume && job._failed) || 0;
     let bytesDone = (isResume && job._bytesDone) || 0;
+
+    // Fast batch path: multi-file copy/move uses a single parallel server request
+    // with non-destructive conflict:'ask' (or the user's apply-to-all mode).
+    const remainingFiles = files.filter(f => !job._donePaths.has(f.path));
+    if (remainingFiles.length > 1 && remainingFiles.length <= 100 && (!isResume || _conflictApplyAll)) {
+      const batchConflict = (_conflictApplyAll && conflictMode) ? conflictMode : 'ask';
+      let br = null;
+      try {
+        const ctrl = new AbortController();
+        job.abort = () => { try { ctrl.abort(); } catch {} };
+        const resp = await fetch(batchEp, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-pin-token': authToken },
+          body: JSON.stringify({ sources: remainingFiles.map(f => f.path), destination: destDir, conflict: batchConflict }),
+          signal: ctrl.signal
+        });
+        job.abort = null;
+        if (resp.status === 401) { try { showPinScreen(); } catch {} throw new Error('Session expired — sign in again'); }
+        if (resp.ok) br = await resp.json().catch(() => null);
+      } catch (e) {
+        job.abort = null;
+        if ((e && e.name === 'AbortError') || job.stopAfterCurrent) {
+          br = { _aborted: true };
+        }
+      }
+      if (br && !br._aborted && Array.isArray(br.results)) {
+        let firstConflictIdx = -1;
+        let firstConflictRes = null;
+        for (const res of br.results) {
+          if (res.success) {
+            succeeded++;
+            job._donePaths.add(res.path);
+          } else if (res.conflict) {
+            const idxInAll = allFiles.findIndex(f => f.path === res.path);
+            if (firstConflictIdx === -1 || (idxInAll >= 0 && idxInAll < firstConflictIdx)) {
+              firstConflictIdx = idxInAll >= 0 ? idxInAll : startIdx;
+              firstConflictRes = res;
+            }
+          } else {
+            failed++;
+            job._donePaths.add(res.path);
+          }
+        }
+        job.filesDone = succeeded;
+        job._ok = succeeded; job._failed = failed; job._bytesDone = bytesDone;
+        txTick(job, bytesDone);
+        if (firstConflictRes) {
+          job.status = 'waiting';
+          _conflictResolve = { destDir, conflictMode: null, resumeFrom: firstConflictIdx, action: fsClipboard.action, jobId: job.id, sources: (fsClipboard.files || []).map(f => f.path).join('\0') };
+          document.getElementById('conflict-name').textContent = firstConflictRes.name;
+          document.getElementById('conflict-dir-hint').style.display = firstConflictRes.isDir ? '' : 'none';
+          document.getElementById('conflict-merge').style.display = firstConflictRes.isDir ? '' : 'none';
+          openOverlay('conflict-overlay');
+          txRender(true);
+          return;
+        }
+        // All batch items resolved (succeeded or failed) — skip the per-file loop.
+        files.length = 0;
+      }
+    }
+
     for (let fi = 0; fi < files.length; fi++) {
       if (job.stopAfterCurrent) break;
       const file = files[fi];
+      if (job._donePaths.has(file.path)) continue;
       job.sub = file.name;
       txTick(job, bytesDone);
       const dest = joinPath(destDir, file.name);
@@ -1611,6 +1720,7 @@ async function pasteFile(destDir, conflictMode, resumeFrom) {
         txRender(true);
         return;
       }
+      job._donePaths.add(file.path);
       if (r.success) { succeeded++; bytesDone += file._size || 0; }
       else failed++;
       job.filesDone = succeeded;
@@ -1631,6 +1741,7 @@ async function pasteFile(destDir, conflictMode, resumeFrom) {
     else { txFinish(job, 'error', `${opLabel} ${succeeded}, ${failed} failed`); toast(`${opLabel} ${succeeded}, ${failed} failed`, 'warning'); }
     if (fsClipboard.action === 'cut' && !job.stopAfterCurrent) { fsClipboard = null; updatePasteUI(); mirrorClipboard(); }
     _conflictApplyAll = false;
+    invalidateDirClientCache(destDir);
     refreshFiles();
   } finally {
     _pasteBusy = false;
@@ -1710,26 +1821,17 @@ async function zipFile(path, name, format = 'zip') {
 async function extractZip(path, name) {
   const label = name || path.split(/[\\/]/).pop();
   const job = txCreate('unzip', 'Unzip ' + label, { filesTotal: 1 });
-  const doExtract = async (destName) => api('/api/files/unzip', {
+  const doExtract = async (extra = {}) => api('/api/files/unzip', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ path, ...(destName ? { destName } : {}) }),
+    body: JSON.stringify({ path, ...extra }),
   });
   try {
     let r = await doExtract();
-    // 409: destination folder exists and isn't empty. Try numbered siblings
-    // (archive (1)/, archive (2)/, …) so the operation always has an out.
+    // 409: destination folder exists and isn't empty. Ask the server to pick
+    // the next numbered sibling in a single request instead of up to 100 RTTs.
     if (!r.success && r.dir && /already exists/i.test(r.error || '')) {
-      const base = String(r.dir).split(/[\\/]/).pop() || 'extracted';
-      let n = 1;
-      while (n <= 100) {
-        const candidate = `${base} (${n})`;
-        const r2 = await doExtract(candidate);
-        if (r2.success) { r = r2; break; }
-        if (!(r2.dir && /already exists/i.test(r2.error || ''))) { r = r2; break; }
-        n++;
-      }
-      if (n > 100) r = { success: false, error: 'Too many numbered folders' };
+      r = await doExtract({ autoRename: true });
     }
     job.abort = null;
     if (r.success) {
@@ -2096,6 +2198,7 @@ function joinPath(parent, child) {
 // ═══════════════════════════════════════════════════════
 let selectMode = false;
 let selectedFiles = [];
+let selectedFilesSet = new Set();
 
 function updateFileSelectionUI() {
   const count = selectedFiles.length;
@@ -2173,28 +2276,29 @@ async function confirmCreateSymlink() {
 
 function toggleSelectMode() {
   selectMode = !selectMode;
-  selectedFiles = [];
+  clearSelection();
   document.getElementById('sidebar').dataset.selectMode = selectMode ? 'true' : '';
   const flw = document.getElementById('file-list-wrap');
   if (flw) flw.setAttribute('aria-multiselectable', String(selectMode));
   updateFileSelectionUI();
-  refreshFiles();
 }
 
 function toggleFileSelection(path, el) {
   // The ".." parent entry is navigational, never selectable
   if (!path || path === currentParent || (el && el.classList && el.classList.contains('is-parent'))) return;
-  const idx = selectedFiles.indexOf(path);
-  if (idx > -1) {
-    selectedFiles.splice(idx, 1);
+  if (selectedFilesSet.has(path)) {
+    selectedFilesSet.delete(path);
+    const idx = selectedFiles.indexOf(path);
+    if (idx > -1) selectedFiles.splice(idx, 1);
     el.classList.remove('selected');
     el.setAttribute('aria-selected', 'false');
-    el.querySelector('.file-select-check').classList.remove('on');
+    el.querySelector('.file-select-check')?.classList.remove('on');
   } else {
+    selectedFilesSet.add(path);
     selectedFiles.push(path);
     el.classList.add('selected');
     el.setAttribute('aria-selected', 'true');
-    el.querySelector('.file-select-check').classList.add('on');
+    el.querySelector('.file-select-check')?.classList.add('on');
   }
   const count = selectedFiles.length;
   updateFileSelectionUI();
@@ -2210,10 +2314,12 @@ function selectAllFiles() {
     return;
   }
   selectedFiles = [];
+  selectedFilesSet.clear();
   items.forEach(el => {
     const path = el.dataset.path;
     if (!path || path === currentParent) return;
     selectedFiles.push(path);
+    selectedFilesSet.add(path);
     el.classList.add('selected');
     el.setAttribute('aria-selected', 'true');
     const check = el.querySelector('.file-select-check');
@@ -2225,6 +2331,7 @@ function selectAllFiles() {
 
 function clearSelection() {
   selectedFiles = [];
+  selectedFilesSet.clear();
   document.querySelectorAll('.file-item.selected').forEach(el => {
     el.classList.remove('selected');
     el.setAttribute('aria-selected', 'false');

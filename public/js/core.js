@@ -754,7 +754,6 @@ async function unlockApp(sessionMeta) {
       // the fresh runtime ids so the saved active tab can be re-selected.
       const idMap = new Map();
       for (const s of saved) {
-        await new Promise(resolve => setTimeout(resolve, 100));
         try {
           let t = null;
           if (s.type === 'preview' && s.port) t = newPreviewTab(s.port, s.path || '/', { useRecent: false, auto: !!s.auto, width: s.width || 'full', color: s.color || '', pinned: !!s.pinned });
@@ -868,11 +867,22 @@ async function api(url, opts = {}) {
   }
 }
 
+// Hoisted encoder + scratch buffer avoid per-keystroke allocations on hot input paths.
+const _wsInputEncoder = new TextEncoder();
+const _wsInputScratch = new Uint8Array(65536);
+
 // Send terminal input in ≤60KB frames (server caps input per message).
 // Splits on char boundaries, never inside a surrogate pair.
 function sendWsInput(ws, text) {
   if (!ws || ws.readyState !== WebSocket.OPEN || !text) return;
   const CHUNK_CHARS = 15000; // ~45KB worst case, safely under the cap
+  // Fast path for normal single-chunk keystrokes / short pastes
+  if (text.length <= CHUNK_CHARS && typeof _wsInputEncoder.encodeInto === 'function') {
+    _wsInputScratch[0] = 0x00;
+    const { written } = _wsInputEncoder.encodeInto(text, _wsInputScratch.subarray(1));
+    ws.send(_wsInputScratch.subarray(0, 1 + written));
+    return;
+  }
   let i = 0;
   while (i < text.length) {
     let end = Math.min(i + CHUNK_CHARS, text.length);
@@ -881,10 +891,17 @@ function sendWsInput(ws, text) {
       if (c >= 0xD800 && c <= 0xDBFF) end--;
       if (end <= i) end = i + 1;
     }
-    const enc = new TextEncoder().encode(text.slice(i, end));
-    const buf = new Uint8Array(1 + enc.length);
-    buf[0] = 0x00; buf.set(enc, 1);
-    ws.send(buf.buffer);
+    const slice = text.slice(i, end);
+    if (typeof _wsInputEncoder.encodeInto === 'function') {
+      _wsInputScratch[0] = 0x00;
+      const { written } = _wsInputEncoder.encodeInto(slice, _wsInputScratch.subarray(1));
+      ws.send(_wsInputScratch.subarray(0, 1 + written));
+    } else {
+      const enc = _wsInputEncoder.encode(slice);
+      const buf = new Uint8Array(1 + enc.length);
+      buf[0] = 0x00; buf.set(enc, 1);
+      ws.send(buf.buffer);
+    }
     i = end;
   }
 }
@@ -892,6 +909,9 @@ function sendWsInput(ws, text) {
 function escHtml(str) {
   if (typeof str !== 'string') return '';
   return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+function esc(str) {
+  return escHtml(str == null ? '' : String(str));
 }
 
 

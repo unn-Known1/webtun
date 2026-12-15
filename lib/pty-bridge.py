@@ -63,14 +63,34 @@ else:
         os.fstat(control)
     except OSError:
         control = None
+
+    # Self-pipe for SIGCHLD so select() wakes immediately on child exit
+    # without 20Hz idle polling.
+    wake_r, wake_w = os.pipe()
+    for fd in (wake_r, wake_w):
+        try:
+            fl = fcntl.fcntl(fd, fcntl.F_GETFL)
+            fcntl.fcntl(fd, fcntl.F_SETFL, fl | os.O_NONBLOCK)
+        except Exception:
+            pass
+
+    def on_sigchld(_sig, _frame):
+        try:
+            os.write(wake_w, b'x')
+        except OSError:
+            pass
+
     def stop_bridge(_sig, _frame):
         try:
             os.killpg(pid, signal.SIGHUP)
         except OSError:
             pass
         sys.exit(0)
+
     signal.signal(signal.SIGTERM, stop_bridge)
     signal.signal(signal.SIGHUP, stop_bridge)
+    signal.signal(signal.SIGCHLD, on_sigchld)
+
     for fd in [0, master] + ([control] if control is not None else []):
         try:
             fl = fcntl.fcntl(fd, fcntl.F_GETFL)
@@ -78,37 +98,52 @@ else:
         except Exception:
             pass
 
+    READ_CHUNK = 65536
+    MAX_DRAIN = 262144
+
     while True:
         try:
             wpid, status = os.waitpid(pid, os.WNOHANG)
             if wpid != 0:
                 while True:
                     try:
-                        d = os.read(master, 4096)
+                        d = os.read(master, READ_CHUNK)
                         if not d:
                             break
                         sys.stdout.buffer.write(d)
-                        sys.stdout.buffer.flush()
                     except Exception:
                         break
+                try:
+                    sys.stdout.buffer.flush()
+                except Exception:
+                    pass
                 sys.exit(os.waitstatus_to_exitcode(status))
         except ChildProcessError:
             break
 
+        watch_fds = [0, master, wake_r]
+        if control is not None:
+            watch_fds.append(control)
+
         try:
-            rlist, _, _ = select.select([0, master] + ([control] if control is not None else []), [], [], 0.05)
+            rlist, _, _ = select.select(watch_fds, [], [], 1.0)
+        except InterruptedError:
+            continue
         except (select.error, OSError):
             break
 
+        if wake_r in rlist:
+            try:
+                os.read(wake_r, 64)
+            except OSError:
+                pass
+
         if 0 in rlist:
             try:
-                data = os.read(0, 4096)
+                data = os.read(0, READ_CHUNK)
                 if not data:
                     stop_bridge(0, None)
                     break
-                # Nonblocking master: a big paste can hit EAGAIN. The old
-                # bare `os.write` dropped those bytes silently (lost input);
-                # wait writable and retry instead.
                 while data:
                     try:
                         written = os.write(master, data)
@@ -139,11 +174,25 @@ else:
                 control = None
 
         if master in rlist:
-            try:
-                data = os.read(master, 4096)
-                if not data:
+            drained = 0
+            eof = False
+            while drained < MAX_DRAIN:
+                try:
+                    data = os.read(master, READ_CHUNK)
+                    if not data:
+                        eof = True
+                        break
+                    sys.stdout.buffer.write(data)
+                    drained += len(data)
+                except BlockingIOError:
                     break
-                sys.stdout.buffer.write(data)
-                sys.stdout.buffer.flush()
-            except OSError:
+                except OSError:
+                    eof = True
+                    break
+            if drained:
+                try:
+                    sys.stdout.buffer.flush()
+                except Exception:
+                    break
+            if eof:
                 break

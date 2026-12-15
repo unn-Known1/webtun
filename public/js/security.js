@@ -727,16 +727,16 @@ async function startCheckout(plan) {
   const seats = plan === 'team' ? Number(document.getElementById('billing-seats').value) : 1;
   if (!Number.isInteger(seats) || seats < (plan === 'team' ? 3 : 1) || seats > 10) { showFieldError('billing-error', 'Choose 3–10 Team seats'); return; }
   const button = document.getElementById('billing-checkout-btn');
-  if (button.disabled) return;
-  clearFieldError('billing-error'); setBtnBusy(button, true);
+  if (button && button.disabled) return;
+  clearFieldError('billing-error'); if (button) setBtnBusy(button, true);
   const checkoutWindow = window.open('about:blank', '_blank');
   if (checkoutWindow) checkoutWindow.opener = null;
   try {
     const r = await api('/api/billing/checkout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ plan, annual, seats }) });
     if (!r?.url) { checkoutWindow?.close(); showFieldError('billing-error', r?.error || 'Checkout unavailable — try again'); return; }
     if (checkoutWindow && !checkoutWindow.closed) checkoutWindow.location.href = r.url;
-    else { const link = document.getElementById('billing-checkout-link'); link.href = r.url; link.hidden = false; }
-  } finally { setBtnBusy(button, false); }
+    else { const link = document.getElementById('billing-checkout-link'); if (link) { link.href = r.url; link.hidden = false; } }
+  } finally { if (button) setBtnBusy(button, false); }
 }
 function syncBillingSeats() { document.getElementById('billing-seats-row').hidden = document.getElementById('billing-plan').value !== 'team'; }
 let renewalRequest = 0;

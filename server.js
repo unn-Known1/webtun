@@ -1,3 +1,12 @@
+// Expand libuv threadpool before any fs/zlib/dns work initializes libuv so
+// concurrent file stat/copy/compression tasks don't queue behind 4 threads.
+if (!process.env.UV_THREADPOOL_SIZE) {
+  try {
+    const _cpus = require('os').cpus().length || 4;
+    process.env.UV_THREADPOOL_SIZE = String(Math.min(16, Math.max(8, _cpus)));
+  } catch {}
+}
+
 // Load .env without dotenv dependency.
 // Repo-local __dirname/.env first (back-compat), then the user data dir
 // ($WEBTUN_DATA_DIR/.env when set — Docker mounts it at /config — else
@@ -87,8 +96,16 @@ function createRateLimiter(opts) {
   return (req, res, next) => {
     if (opts.skipWhenNoPin && !auth.pin) return next();
     const now = Date.now();
-    // Use Express req.ip which respects trust proxy; avoids manual X-Forwarded-For spoofing (F8,F44)
-    const key = req.ip || req.socket.remoteAddress || 'default';
+    // Use Express req.ip which respects trust proxy; for non-auth buckets,
+    // also scope by authenticated token hash when present so multi-device
+    // Cloudflare Tunnel clients (sharing 127.0.0.1) do not starve each other.
+    let key = req.ip || req.socket.remoteAddress || 'default';
+    if (opts.perToken) {
+      const tok = req.headers['x-pin-token'] || (req.query && req.query.token);
+      if (typeof tok === 'string' && tok.length >= 8) {
+        key = 't:' + crypto.createHash('sha256').update(tok).digest('hex').slice(0, 16);
+      }
+    }
     if (windows.size > 10000) {
       const firstKey = windows.keys().next().value;
       if (firstKey !== undefined) windows.delete(firstKey);
@@ -108,7 +125,10 @@ function createRateLimiter(opts) {
 }
 
 const authRateLimiter = createRateLimiter({ limit: 5, windowMs: 10000, errorMsg: 'Too many attempts', skipWhenNoPin: true });
-const rateLimiter = createRateLimiter({ limit: 20, windowMs: 10000 });
+const rateLimiter = createRateLimiter({ limit: 60, windowMs: 10000, perToken: true });
+const readRateLimiter = createRateLimiter({ limit: 300, windowMs: 10000, perToken: true });
+const writeRateLimiter = createRateLimiter({ limit: 120, windowMs: 10000, perToken: true });
+const searchRateLimiter = createRateLimiter({ limit: 30, windowMs: 10000, perToken: true });
 // NOTE (documented shared budget): authRateLimiter intentionally guards login,
 // PIN change, approve and veto together (5/10s per IP, single-owner box — one
 // human, so one shared budget). Traffic on one endpoint consumes the same
@@ -211,17 +231,32 @@ app.post('/api/billing/webhook', express.raw({ type: '*/*', limit: '1mb' }), (re
   billingWebhookHandler(req, res).catch(e => { try { sendErr(res, e, 500); } catch { try { res.status(500).end(); } catch {} } });
 });
 const LARGE_JSON_ROUTES = new Set(['/api/files/write']);
+const jsonParserBase = express.json({ limit: JSON_LIMIT_BASE });
+const jsonParserLarge = express.json({ limit: JSON_LIMIT_LARGE });
 app.use((req, res, next) => {
   // Trailing-slash tolerant: /api/files/write/ gets the large budget too.
   const p = typeof req.path === 'string' ? req.path.replace(/\/+$/, '') || '/' : req.path;
   // The proxy must see the original stream, not a globally parsed JSON body.
   if (/^\/api\/preview\/[^/]+(?:\/|$)/.test(p) || (!p.startsWith('/api/') && /\/api\/preview\/\d+\//.test(String(req.headers.referer || '')))) return next();
-  const limit = LARGE_JSON_ROUTES.has(p) ? JSON_LIMIT_LARGE : JSON_LIMIT_BASE;
-  return express.json({ limit })(req, res, next);
+  return (LARGE_JSON_ROUTES.has(p) ? jsonParserLarge : jsonParserBase)(req, res, next);
 });
 // Response compression for text responses (built-in zlib; supports brotli and gzip).
+// Uses fast dynamic Brotli quality 4 (vs default archival 11) and gzip level 4,
+// skips SSE (text/event-stream) so live events are never buffered, and skips
+// direct loopback clients where raw transfer is faster than compression CPU.
+const BROTLI_FAST_OPTS = {
+  params: {
+    [zlib.constants.BROTLI_PARAM_QUALITY]: 4,
+    [zlib.constants.BROTLI_PARAM_MODE]: zlib.constants.BROTLI_MODE_TEXT,
+  },
+};
+const GZIP_FAST_OPTS = { level: 4 };
 app.use((req, res, next) => {
   if (req.method === 'HEAD') return next();
+  const remote = req.socket && req.socket.remoteAddress;
+  const isDirectLoopback = (remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1')
+    && !req.headers['cf-connecting-ip'] && !req.headers['x-forwarded-for'];
+  if (isDirectLoopback) return next();
   const ae = req.headers['accept-encoding'] || '';
   const useBr = /\bbr\b/i.test(ae);
   const useGzip = /\bgzip\b/i.test(ae);
@@ -239,18 +274,20 @@ app.use((req, res, next) => {
     if (res.statusCode === 204 || res.statusCode === 304 || res.headersSent) return;
     if (res.getHeader('Content-Encoding')) return;
 
+    const ct = String(res.getHeader('Content-Type') || '');
+    if (/text\/event-stream/i.test(ct)) return;
+
     const cl = Number(res.getHeader('Content-Length'));
     if (cl > 0 && cl < 1024) return;
     if (!cl && chunk && Buffer.isBuffer(chunk) && chunk.length < 512) return;
 
-    const ct = String(res.getHeader('Content-Type') || '');
     compress = /text|json|javascript|css|xml|svg|html|font|csv/.test(ct);
     if (compress) {
       const encoding = useBr ? 'br' : 'gzip';
       res.setHeader('Content-Encoding', encoding);
       try { res.append('Vary', 'Accept-Encoding'); } catch {}
       res.removeHeader('Content-Length');
-      stream = useBr ? zlib.createBrotliCompress() : zlib.createGzip();
+      stream = useBr ? zlib.createBrotliCompress(BROTLI_FAST_OPTS) : zlib.createGzip(GZIP_FAST_OPTS);
       stream.on('data', (c) => { try { origWrite(c); } catch {} });
       stream.on('error', () => { try { origEnd(); } catch {} });
     }
@@ -501,7 +538,7 @@ app.get('/api/home', checkPin, (req, res) => {
 });
 
 const { registerFileRoutes } = require('./lib/server/files');
-registerFileRoutes({ app, checkPin, requireRole, isViewerReq, rateLimiter, paths, auth, workspaceRoot: WORKSPACE_ROOT, allowFullFs: ALLOW_FULL_FS, fileWatcher });
+registerFileRoutes({ app, checkPin, requireRole, isViewerReq, rateLimiter, readRateLimiter, writeRateLimiter, searchRateLimiter, paths, auth, workspaceRoot: WORKSPACE_ROOT, allowFullFs: ALLOW_FULL_FS, fileWatcher });
 
 // ── Network info ──────────────────────────────────────────────────────
 const NET_STATS_TTL_MS = 2000;
@@ -759,17 +796,21 @@ function loadCmdHistory() {
     if (cmdHistory.length > cmdHistMax) cmdHistory.length = cmdHistMax;
   } catch { cmdHistory = []; }
 }
+let _cmdHistWriteChain = Promise.resolve();
 function saveCmdHistory() {
   if (_cmdHistSaveTimer) clearTimeout(_cmdHistSaveTimer);
   _cmdHistSaveTimer = setTimeout(() => {
     _cmdHistSaveTimer = null;
-    try {
-      const tmp = HISTORY_FILE + '.tmp';
-      fs.writeFileSync(tmp, JSON.stringify({ max: cmdHistMax, items: cmdHistory }), { mode: 0o600 });
-      try { fs.chmodSync(tmp, 0o600); } catch {}
-      fs.renameSync(tmp, HISTORY_FILE);
-    } catch {}
-  }, 300);
+    const payload = JSON.stringify({ max: cmdHistMax, items: cmdHistory });
+    _cmdHistWriteChain = _cmdHistWriteChain.then(async () => {
+      try {
+        const tmp = HISTORY_FILE + '.tmp';
+        await fs.promises.writeFile(tmp, payload, { mode: 0o600 });
+        try { await fs.promises.chmod(tmp, 0o600); } catch {}
+        await fs.promises.rename(tmp, HISTORY_FILE);
+      } catch {}
+    });
+  }, 1000);
   if (_cmdHistSaveTimer && _cmdHistSaveTimer.unref) _cmdHistSaveTimer.unref();
 }
 // NOTE: loaded in startServer() AFTER migrateLegacyState(), not at import —
@@ -790,7 +831,7 @@ app.get('/api/history', checkPin, (req, res) => {
 
 app.post('/api/history', checkPin, requireRole('operator', 'admin'), (req, res) => {
   try {
-    const { cmd, max } = req.body;
+    const { cmd, max, compact } = req.body;
     if (max !== undefined) {
       const _histCap = historyMaxAllowed();
       if (!Number.isInteger(max) || max < 10 || max > _histCap) {
@@ -801,6 +842,7 @@ app.post('/api/history', checkPin, requireRole('operator', 'admin'), (req, res) 
     if (!cmd || typeof cmd !== 'string' || !cmd.trim()) {
       // No command — just updating max
       saveCmdHistory();
+      if (compact) return res.json({ success: true, count: cmdHistory.length, max: cmdHistMax });
       return res.json({ success: true, history: cmdHistory, max: cmdHistMax });
     }
     // Validate and truncate cmd to 1000 chars (F70)
@@ -808,14 +850,18 @@ app.post('/api/history', checkPin, requireRole('operator', 'admin'), (req, res) 
     let clean = cmd.trim();
     if (clean.length > 1000) clean = clean.slice(0, 1000);
     if (!clean) return res.status(400).json({ error: 'cmd is empty' });
+    let entry;
     if (cmdHistory.length && cmdHistory[0].cmd === clean) {
       cmdHistory[0].time = Date.now();
       cmdHistory[0].count = (cmdHistory[0].count || 1) + 1;
+      entry = cmdHistory[0];
     } else {
-      cmdHistory.unshift({ cmd: clean, time: Date.now(), count: 1 });
+      entry = { cmd: clean, time: Date.now(), count: 1 };
+      cmdHistory.unshift(entry);
     }
     if (cmdHistory.length > cmdHistMax) cmdHistory.length = cmdHistMax;
     saveCmdHistory();
+    if (compact) return res.json({ success: true, entry, count: cmdHistory.length, max: cmdHistMax });
     res.json({ success: true, history: cmdHistory });
   } catch (e) {
     sendErr(res, e);
@@ -839,7 +885,7 @@ app.delete('/api/history/:index', checkPin, requireRole('operator', 'admin'), (r
 });
 
 const { registerGitRoutes } = require('./lib/server/git');
-registerGitRoutes({ app, checkPin, requireRole, isViewerReq, rateLimiter, paths, workspaceRoot: WORKSPACE_ROOT, allowFullFs: ALLOW_FULL_FS });
+registerGitRoutes({ app, checkPin, requireRole, isViewerReq, rateLimiter, readRateLimiter, writeRateLimiter, paths, workspaceRoot: WORKSPACE_ROOT, allowFullFs: ALLOW_FULL_FS });
 
 // ── System stats ────────────────────────────────────────────────────
 // Stats are polled repeatedly by the UI, and each miss shells out to df/ps/nvidia-smi
@@ -898,145 +944,128 @@ app.get('/api/system', checkPin, async (req, res) => {
   const usedMem = totalMem - freeMem;
   const memPercent = Math.round((usedMem / totalMem) * 100);
 
-  let disk = [];
-  try {
-    if (os.platform() === 'win32') {
-      const psOut = await spawnRead('powershell.exe', ['-Command', "Get-CimInstance -ClassName Win32_LogicalDisk | Where-Object {$_.DriveType -eq 3} | Select-Object DeviceID, Size, FreeSpace | ConvertTo-Json"]);
-      const data = JSON.parse(psOut);
-      const list = Array.isArray(data) ? data : [data];
-      disk = list.map(d => {
-        const sizeBytes = d.Size || 0;
-        const freeBytes = d.FreeSpace || 0;
-        const usedBytes = sizeBytes - freeBytes;
-        const sizeGB = (sizeBytes / (1024**3)).toFixed(1) + ' GB';
-        const usedGB = (usedBytes / (1024**3)).toFixed(1) + ' GB';
-        const availGB = (freeBytes / (1024**3)).toFixed(1) + ' GB';
-        const usePercent = sizeBytes > 0 ? Math.round((usedBytes / sizeBytes) * 100) + '%' : '0%';
-        return {
-          filesystem: d.DeviceID,
-          size: sizeGB,
-          used: usedGB,
-          avail: availGB,
-          usePercent,
-          mounted: d.DeviceID
-        };
-      });
-    } else {
-      const dfOut = await spawnRead('df', ['-hP']);
-      const lines = dfOut.trim().split('\n').slice(1);
-      const seenFs = new Set();
-      for (const line of lines) {
-        const parts = line.trim().split(/\s+/);
-        if (parts.length < 6) continue;
-        const fsName = parts[0];
-        const mounted = parts.slice(5).join(' ');
-        if (/^(tmpfs|devtmpfs|udev|none|squashfs|efivarfs|proc|sysfs|cgroup|shm|nsfs)$/i.test(fsName)) continue;
-        if (/^\/(proc|sys|dev|run|snap)(\/|$)/.test(mounted)) continue;
-        if (seenFs.has(fsName) && mounted !== '/') continue;
-        seenFs.add(fsName);
-        disk.push({ filesystem: fsName, size: parts[1], used: parts[2], avail: parts[3], usePercent: parts[4], mounted });
-      }
-      disk.sort((a, b) => (a.mounted === '/' ? -1 : b.mounted === '/' ? 1 : a.mounted.localeCompare(b.mounted)));
-      if (!disk.length) {
-        const dfRoot = await spawnRead('df', ['-h', '/']);
-        const rLines = dfRoot.trim().split('\n');
-        if (rLines.length > 1) {
-          const parts = rLines[1].split(/\s+/);
-          disk = [{ filesystem: parts[0], size: parts[1], used: parts[2], avail: parts[3], usePercent: parts[4], mounted: parts[5] }];
-        }
-      }
-    }
-  } catch {}
-
-  let processes = [];
-  try {
-    if (os.platform() === 'win32') {
-      const psOut = await spawnRead('powershell.exe', ['-Command', "Get-Process | Where-Object {$_.CPU -ne $null} | Sort-Object CPU -Descending | Select-Object -First 15 | ForEach-Object { [PSCustomObject]@{ user = 'system'; pid = $_.Id.ToString(); cpu = [Math]::Round($_.CPU, 1).ToString(); mem = [Math]::Round($_.WorkingSet / 1MB, 1).ToString() + 'MB'; cmd = $_.ProcessName } } | ConvertTo-Json"]);
-      const data = JSON.parse(psOut);
-      const list = Array.isArray(data) ? data : [data];
-      processes = list.map(p => ({
-        user: p.user || 'system',
-        pid: p.pid || '',
-        cpu: p.cpu || '',
-        mem: p.mem || '',
-        cmd: p.cmd || ''
-      }));
-    } else if (os.platform() === 'darwin') {
-      const psOut = await spawnRead('ps', ['-axo', 'pid,user,%cpu,%mem,command', '-r']);
-      const lines = psOut.trim().split('\n').slice(1, 16);
-      for (const line of lines) {
-        const m = line.match(/^\s*(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(.*)/);
-        if (m) {
-          processes.push({ user: m[2], pid: m[1], cpu: m[3], mem: m[4], cmd: m[5] });
-        }
-      }
-    } else {
-      const psOut = await spawnRead('ps', ['-eo', 'pid,user,%cpu,%mem,cmd', '--no-headers', '--sort=-%cpu']);
-      const lines = psOut.trim().split('\n').slice(0, 15);
-      for (const line of lines) {
-        const m = line.match(/^\s*(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(.*)/);
-        if (m) {
-          processes.push({ user: m[2], pid: m[1], cpu: m[3], mem: m[4], cmd: m[5] });
-        }
-      }
-    }
-  } catch {}
-
-  let gpus = [];
-  try {
-    if (os.platform() === 'linux') {
-      // Try nvidia-smi first (NVIDIA GPUs — supports multi-GPU)
+  const [disk, processes, gpus] = await Promise.all([
+    (async () => {
+      let out = [];
       try {
-        const nvOut = await spawnRead('nvidia-smi', ['--query-gpu=name,memory.total,memory.used,memory.free,utilization.gpu,temperature.gpu', '--format=csv,noheader,nounits']);
-        if (nvOut && nvOut.trim()) {
-          for (const line of nvOut.trim().split('\n')) {
-            const parts = line.split(',').map(s => s.trim());
-            if (parts.length >= 6 && parts[0]) {
-              gpus.push({ name: parts[0], memTotal: +parts[1] || 0, memUsed: +parts[2] || 0, memFree: +parts[3] || 0, utilization: +parts[4] || 0, temp: +parts[5] || 0, driver: 'nvidia' });
+        if (os.platform() === 'win32') {
+          const psOut = await spawnRead('powershell.exe', ['-Command', "Get-CimInstance -ClassName Win32_LogicalDisk | Where-Object {$_.DriveType -eq 3} | Select-Object DeviceID, Size, FreeSpace | ConvertTo-Json"]);
+          const data = JSON.parse(psOut);
+          const list = Array.isArray(data) ? data : [data];
+          out = list.map(d => {
+            const sizeBytes = d.Size || 0;
+            const freeBytes = d.FreeSpace || 0;
+            const usedBytes = sizeBytes - freeBytes;
+            const sizeGB = (sizeBytes / (1024**3)).toFixed(1) + ' GB';
+            const usedGB = (usedBytes / (1024**3)).toFixed(1) + ' GB';
+            const availGB = (freeBytes / (1024**3)).toFixed(1) + ' GB';
+            const usePercent = sizeBytes > 0 ? Math.round((usedBytes / sizeBytes) * 100) + '%' : '0%';
+            return { filesystem: d.DeviceID, size: sizeGB, used: usedGB, avail: availGB, usePercent, mounted: d.DeviceID };
+          });
+        } else {
+          const dfOut = await spawnRead('df', ['-hP']);
+          const lines = dfOut.trim().split('\n').slice(1);
+          const seenFs = new Set();
+          for (const line of lines) {
+            const parts = line.trim().split(/\s+/);
+            if (parts.length < 6) continue;
+            const fsName = parts[0];
+            const mounted = parts.slice(5).join(' ');
+            if (/^(tmpfs|devtmpfs|udev|none|squashfs|efivarfs|proc|sysfs|cgroup|shm|nsfs)$/i.test(fsName)) continue;
+            if (/^\/(proc|sys|dev|run|snap)(\/|$)/.test(mounted)) continue;
+            if (seenFs.has(fsName) && mounted !== '/') continue;
+            seenFs.add(fsName);
+            out.push({ filesystem: fsName, size: parts[1], used: parts[2], avail: parts[3], usePercent: parts[4], mounted });
+          }
+          out.sort((a, b) => (a.mounted === '/' ? -1 : b.mounted === '/' ? 1 : a.mounted.localeCompare(b.mounted)));
+          if (!out.length) {
+            const dfRoot = await spawnRead('df', ['-h', '/']);
+            const rLines = dfRoot.trim().split('\n');
+            if (rLines.length > 1) {
+              const parts = rLines[1].split(/\s+/);
+              out = [{ filesystem: parts[0], size: parts[1], used: parts[2], avail: parts[3], usePercent: parts[4], mounted: parts[5] }];
             }
           }
         }
       } catch {}
-      // Fallback: lspci for any GPU (Intel, AMD, etc.)
-      if (!gpus.length) {
-        try {
-          const lspciOut = await spawnRead('lspci', []);
-          if (lspciOut && lspciOut.trim()) {
-            const lines = lspciOut.split('\n').filter(l => /VGA|3D|Display/i.test(l));
-            for (const line of lines) {
-              const name = line.replace(/^[\da-f]+:[\da-f]+\.[\da-f]+\s+/, '').trim();
-              if (name) gpus.push({ name, driver: 'lspci' });
+      return out;
+    })(),
+    (async () => {
+      const out = [];
+      try {
+        if (os.platform() === 'win32') {
+          const psOut = await spawnRead('powershell.exe', ['-Command', "Get-Process | Where-Object {$_.CPU -ne $null} | Sort-Object CPU -Descending | Select-Object -First 15 | ForEach-Object { [PSCustomObject]@{ user = 'system'; pid = $_.Id.ToString(); cpu = [Math]::Round($_.CPU, 1).ToString(); mem = [Math]::Round($_.WorkingSet / 1MB, 1).ToString() + 'MB'; cmd = $_.ProcessName } } | ConvertTo-Json"]);
+          const data = JSON.parse(psOut);
+          const list = Array.isArray(data) ? data : [data];
+          for (const p of list) out.push({ user: p.user || 'system', pid: p.pid || '', cpu: p.cpu || '', mem: p.mem || '', cmd: p.cmd || '' });
+        } else if (os.platform() === 'darwin') {
+          const psOut = await spawnRead('ps', ['-axo', 'pid,user,%cpu,%mem,command', '-r']);
+          for (const line of psOut.trim().split('\n').slice(1, 16)) {
+            const m = line.match(/^\s*(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(.*)/);
+            if (m) out.push({ user: m[2], pid: m[1], cpu: m[3], mem: m[4], cmd: m[5] });
+          }
+        } else {
+          const psOut = await spawnRead('ps', ['-eo', 'pid,user,%cpu,%mem,cmd', '--no-headers', '--sort=-%cpu']);
+          for (const line of psOut.trim().split('\n').slice(0, 15)) {
+            const m = line.match(/^\s*(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(.*)/);
+            if (m) out.push({ user: m[2], pid: m[1], cpu: m[3], mem: m[4], cmd: m[5] });
+          }
+        }
+      } catch {}
+      return out;
+    })(),
+    (async () => {
+      const out = [];
+      try {
+        if (os.platform() === 'linux') {
+          try {
+            const nvOut = await spawnRead('nvidia-smi', ['--query-gpu=name,memory.total,memory.used,memory.free,utilization.gpu,temperature.gpu', '--format=csv,noheader,nounits']);
+            if (nvOut && nvOut.trim()) {
+              for (const line of nvOut.trim().split('\n')) {
+                const parts = line.split(',').map(s => s.trim());
+                if (parts.length >= 6 && parts[0]) {
+                  out.push({ name: parts[0], memTotal: +parts[1] || 0, memUsed: +parts[2] || 0, memFree: +parts[3] || 0, utilization: +parts[4] || 0, temp: +parts[5] || 0, driver: 'nvidia' });
+                }
+              }
+            }
+          } catch {}
+          if (!out.length) {
+            try {
+              const lspciOut = await spawnRead('lspci', []);
+              if (lspciOut && lspciOut.trim()) {
+                for (const line of lspciOut.split('\n').filter(l => /VGA|3D|Display/i.test(l))) {
+                  const name = line.replace(/^[\da-f]+:[\da-f]+\.[\da-f]+\s+/, '').trim();
+                  if (name) out.push({ name, driver: 'lspci' });
+                }
+              }
+            } catch {}
+          }
+        } else if (os.platform() === 'darwin') {
+          const spOut = await spawnRead('system_profiler', ['SPDisplaysDataType']);
+          if (spOut) {
+            for (const section of spOut.split(/(?=Chipset Model:)/)) {
+              const chipMatch = section.match(/Chipset Model:\s*(.+)/);
+              const vramMatch = section.match(/VRAM.*?:\s*(\d+)\s*MB/);
+              if (chipMatch) out.push({ name: chipMatch[1].trim(), memTotal: vramMatch ? +vramMatch[1] : 0, driver: 'macos' });
             }
           }
-        } catch {}
-      }
-    } else if (os.platform() === 'darwin') {
-      const spOut = await spawnRead('system_profiler', ['SPDisplaysDataType']);
-      if (spOut) {
-        // Split by chipset sections to handle multiple GPUs
-        const sections = spOut.split(/(?=Chipset Model:)/);
-        for (const section of sections) {
-          const chipMatch = section.match(/Chipset Model:\s*(.+)/);
-          const vramMatch = section.match(/VRAM.*?:\s*(\d+)\s*MB/);
-          if (chipMatch) {
-            gpus.push({ name: chipMatch[1].trim(), memTotal: vramMatch ? +vramMatch[1] : 0, driver: 'macos' });
+        } else if (os.platform() === 'win32') {
+          const psGpu = await spawnRead('powershell.exe', ['-Command', "Get-CimInstance -ClassName Win32_VideoController | Select-Object Name,AdapterRAM,DriverVersion | ConvertTo-Json"]);
+          if (psGpu) {
+            const data = JSON.parse(psGpu);
+            const list = Array.isArray(data) ? data : [data];
+            for (const d of list) {
+              if (d && d.Name) {
+                const vramBytes = d.AdapterRAM || 0;
+                out.push({ name: d.Name, memTotal: Math.round(vramBytes / (1024 * 1024)), driver: d.DriverVersion || '' });
+              }
+            }
           }
         }
-      }
-    } else if (os.platform() === 'win32') {
-      const psGpu = await spawnRead('powershell.exe', ['-Command', "Get-CimInstance -ClassName Win32_VideoController | Select-Object Name,AdapterRAM,DriverVersion | ConvertTo-Json"]);
-      if (psGpu) {
-        const data = JSON.parse(psGpu);
-        const list = Array.isArray(data) ? data : [data];
-        for (const d of list) {
-          if (d && d.Name) {
-            const vramBytes = d.AdapterRAM || 0;
-            gpus.push({ name: d.Name, memTotal: Math.round(vramBytes / (1024 * 1024)), driver: d.DriverVersion || '' });
-          }
-        }
-      }
-    }
-  } catch {}
+      } catch {}
+      return out;
+    })(),
+  ]);
 
   const payload = {
     hostname: os.hostname(),

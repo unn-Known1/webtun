@@ -192,35 +192,25 @@ async function resolveCMmode(fileName) {
 // caller can show an inline error card with retry instead of abandoning the tab.
 async function readTextForEditor(path, opts = {}) {
   const background = !!(opts && opts.background);
-  // Stat first: byte size before the body, so a 500MB log is never fully
-  // transferred just to ask "open anyway?". The byte size is also the disk
-  // revision the watcher compares (chars-vs-bytes mismatches phantom-flagged).
-  let statSize = null, statMtime = null;
+  // Single round-trip: /api/files/read checks size + binary server-side and
+  // returns mtime/size alongside the content, avoiding an extra pre-stat RTT.
   let largeFile = false;
-  try {
-    const st = await api(`/api/files/stat?path=${encodeURIComponent(path)}&follow=1`);
-    if (st && !st.error && typeof st.size === 'number') {
-      statSize = st.size;
-      statMtime = st.mtime != null ? String(st.mtime) : null;
-      if (st.size > MAX_EDITOR_SIZE) {
-        if (background) { largeFile = true; }
-        else {
-          const ok = await confirmDialog({ title: 'Large file', message: `File is ${(st.size / 1024 / 1024).toFixed(1)}MB. Open anyway?`, okText: 'Open', danger: true });
-          if (!ok) return null;
-        }
-      }
-    }
-  } catch {}
   const r = await api(`/api/files/read?path=${encodeURIComponent(path)}`);
   if (r.error) {
-    if (background) return { error: r.error, isBinary: !!r.isBinary };
+    if (background) return { error: r.error, isBinary: !!r.isBinary, tooLarge: !!r.tooLarge };
+    if (r.tooLarge) {
+      const mb = typeof r.size === 'number' ? ` (${(r.size / 1024 / 1024).toFixed(1)}MB)` : '';
+      toast((r.error || `File too large to edit${mb}`) + ' — use Download', 'warning');
+      return null;
+    }
     if (r.isBinary) { toast(r.error || 'Preview not supported for binary files — use Download', 'warning'); return null; }
     toast(r.error, 'error'); return null;
   }
-  if (statSize == null && r.length > MAX_EDITOR_SIZE) {
+  const diskSize = typeof r.size === 'number' ? r.size : (typeof r.length === 'number' ? r.length : null);
+  if (diskSize != null && diskSize > MAX_EDITOR_SIZE) {
     if (background) { largeFile = true; }
     else {
-      const ok = await confirmDialog({ title: 'Large file', message: `File is ${(r.length / 1024 / 1024).toFixed(1)}MB. Open anyway?`, okText: 'Open', danger: true });
+      const ok = await confirmDialog({ title: 'Large file', message: `File is ${(diskSize / 1024 / 1024).toFixed(1)}MB. Open anyway?`, okText: 'Open', danger: true });
       if (!ok) return null;
     }
   }
@@ -244,7 +234,7 @@ async function readTextForEditor(path, opts = {}) {
       else removeDraft(path);
     }
   }
-  return { content, original: r.content, mtime: r.mtime != null ? String(r.mtime) : (statMtime), size: statSize != null ? statSize : (typeof r.length === 'number' ? r.length : null), extChanged: false, largeFile, pendingDraft };
+  return { content, original: r.content, mtime: r.mtime != null ? String(r.mtime) : null, size: diskSize, extChanged: false, largeFile, pendingDraft };
 }
 
 // Forget the panel's file without prompting. Used when a text buffer has been handed
@@ -564,8 +554,9 @@ async function closeEditor() {
   ev.classList.remove('open');
   ev.classList.remove('fullscreen');
   document.removeEventListener('keydown', _fsEscHandler);
+  try { if (typeof closeEditorMoreMenu === 'function') closeEditorMoreMenu(); } catch {}
   const fsBtn = document.getElementById('editor-fullscreen-toggle');
-  if (fsBtn) { fsBtn.setAttribute('aria-label','Fullscreen'); fsBtn.title='Fullscreen (F11)'; fsBtn.innerHTML='<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>'; }
+  if (fsBtn) { fsBtn.setAttribute('aria-label','Fullscreen'); fsBtn.title='Fullscreen (F11)'; fsBtn.innerHTML='<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg><span>Fullscreen</span>'; }
   document.getElementById('content').classList.remove('editor-open');
   document.getElementById('editor-preview').classList.remove('active');
   document.getElementById('md-preview-toggle').style.display = 'none';
@@ -772,12 +763,15 @@ function startLiveFileEvents() {
   es.addEventListener('dir-changed', (ev) => {
     try {
       const data = JSON.parse(ev.data || '{}');
-      if (!data.path || data.path !== currentPath) return;
+      const changedDir = data.dir || data.path;
+      if (!changedDir) return;
+      try { if (typeof invalidateDirClientCache === 'function') invalidateDirClientCache(changedDir); } catch {}
+      if (changedDir !== currentPath) return;
       if (document.hidden) return;
       clearTimeout(_liveFileDirRefreshTimer);
       _liveFileDirRefreshTimer = setTimeout(() => {
         if (currentPath && !document.hidden) loadFiles(currentPath, { background: true });
-      }, 250);
+      }, 60);
     } catch {}
   });
 

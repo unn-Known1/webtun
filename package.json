@@ -1,6 +1,6 @@
 {
   "name": "webtun",
-  "version": "2.4.4",
+  "version": "2.4.5",
   "description": "Self-hosted web terminal with Cloudflare Tunnel, file explorer, and PWA support",
   "author": {
     "name": "Gaurang Patel",
@@ -26,6 +26,7 @@
     "build": "npm run version:check && npm run check && npm run test:smoke",
     "start": "node server.js",
     "check": "node scripts/check-source.js",
+    "lint": "node scripts/check-source.js",
     "test": "npm run version:check && npm run check && npm run test:unit && npm run test:smoke",
     "test:unit": "node scripts/test.js",
     "test:smoke": "node -e \"require('./server.js'); console.log('smoke ok')\"",

@@ -1,7 +1,7 @@
 class Webtun < Formula
   desc "Self-hosted web terminal, file explorer, Git & Cloudflare Tunnel"
   homepage "https://github.com/unn-Known1/webtun"
-  url "https://registry.npmjs.org/webtun/-/webtun-2.4.4.tgz"
+  url "https://registry.npmjs.org/webtun/-/webtun-2.4.5.tgz"
   sha256 "REPLACE_WITH_RELEASE_TARBALL_SHA256"
   license "MIT"
 
