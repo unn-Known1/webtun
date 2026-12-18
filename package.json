@@ -76,7 +76,7 @@
     "electron-updater": "^6.8.11",
     "express": "^5.3.0",
     "multer": "^2.5.0",
-    "ws": "^8.23.3"
+    "ws": "^8.23.4"
   },
   "optionalDependencies": {
     "node-pty": "^1.1.0"
@@ -89,8 +89,27 @@
   },
   "overrides": {
     "@electron/asar": "^4.3.4",
-    "@electron/get": "^5.1.1",
+    "@electron/get": {
+      ".": "^5.1.1",
+      "semver": "^7.8.6"
+    },
     "array-flatten": "npm:@socketregistry/array-flatten@^1",
+    "cross-spawn": "^7.1.2",
+    "electron-updater": {
+      "semver": "^7.8.6"
+    },
+    "app-builder-lib": {
+      "semver": "^7.8.6",
+      "tiny-async-pool": {
+        "semver": "^5.7.3"
+      }
+    },
+    "nodemon": {
+      "semver": "^7.8.6"
+    },
+    "simple-update-notifier": {
+      "semver": "^7.8.6"
+    },
     "define-properties": "npm:@socketregistry/define-properties@^1",
     "es-define-property": "npm:@socketregistry/es-define-property@^1",
     "es-set-tostringtag": "npm:@socketregistry/es-set-tostringtag@^1",
