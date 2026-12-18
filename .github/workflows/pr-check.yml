@@ -84,7 +84,7 @@ jobs:
       # Catches the v2.2.2 asar-truncation class on every PR: stage the Linux
       # bundle and run the integrity gate + tree manifest over it.
       - name: Pack staged bundle (no distribution)
-        run: npm run pack -- --linux
+        run: npm run pack -- --linux --publish never
 
       - name: asar integrity gate
         run: node scripts/ci-gate.js dist/linux-unpacked --manifest-out dist/packed-tree-manifest.json

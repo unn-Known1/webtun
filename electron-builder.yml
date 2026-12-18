@@ -57,8 +57,6 @@ mac:
   artifactName: ${productName}.${version}.${arch}.${ext}
 dmg:
   artifactName: ${productName}.${version}.${arch}.${ext}
-zip:
-  artifactName: ${productName}.${version}.${arch}.${ext}
 linux:
   target:
     - AppImage

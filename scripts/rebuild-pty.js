@@ -31,9 +31,23 @@ function rebuildNodePty() {
 
   console.log('  rebuilding node-pty...');
   try {
-    // On Windows npm is npm.cmd — bare 'npm' without shell raises ENOENT
-    const NPM = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-    const r = spawnSync(NPM, ['rebuild', 'node-pty'], {
+    // Windows cannot exec a .cmd file without a shell on Node 20+/24+ (EINVAL).
+    // Run npm's JavaScript CLI directly with Node, matching lib/updater.js.
+    let cmd = 'npm';
+    let args = ['rebuild', 'node-pty'];
+    if (process.platform === 'win32') {
+      const candidates = [
+        process.env.npm_execpath,
+        path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+        ...(process.env.PATH || process.env.Path || '').split(path.delimiter).filter(Boolean)
+          .map(dir => path.join(dir.replace(/^"|"$/g, ''), 'node_modules', 'npm', 'bin', 'npm-cli.js')),
+      ];
+      const cli = candidates.find(file => file && path.basename(file) === 'npm-cli.js' && fs.existsSync(file));
+      if (!cli) throw new Error('npm CLI not found; install Node.js with npm or add npm to PATH');
+      cmd = process.execPath;
+      args = [cli, ...args];
+    }
+    const r = spawnSync(cmd, args, {
       cwd: ROOT,
       stdio: 'pipe',
       timeout: 120000
