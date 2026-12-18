@@ -17,6 +17,7 @@
     "library.json",
     "bookmarks.json",
     "policy.json",
+    ".alerts.json",
     "tunnel-url.txt",
     "webtun.pid",
     "*.log",

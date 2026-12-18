@@ -37,8 +37,8 @@ const CM_BASE_OPTIONS = {
 
 async function initCodeMirror() {
   if (editor) return editor;
-  const loaded = typeof ensureCodeMirrorLoaded === 'function' ? await ensureCodeMirrorLoaded() : (typeof CodeMirror !== 'undefined');
-  if (!loaded || typeof CodeMirror === 'undefined') return null;
+  const loaded = typeof ensureCodeMirrorLoaded === 'function' ? await ensureCodeMirrorLoaded() : (typeof WebTunCM6 !== 'undefined' || typeof CodeMirror !== 'undefined');
+  if (!loaded || (typeof WebTunCM6 === 'undefined' && typeof CodeMirror === 'undefined')) return null;
   if (editor) return editor;
   const ta = document.getElementById('editor-textarea');
   if (!ta) return null;
@@ -54,6 +54,8 @@ async function initCodeMirror() {
         'Cmd-F': () => toggleEditorFind(),
         'Ctrl-H': () => toggleEditorFind(true),
         'Ctrl-G': () => toggleEditorFind(false, true),
+        'Ctrl-Shift-O': () => openSymbolOutline(),
+        'Cmd-Shift-O': () => openSymbolOutline(),
         'Esc': () => {
           if (document.querySelector('.overlay.open')) return;
           const fb = document.getElementById('editor-find-bar');
@@ -64,14 +66,19 @@ async function initCodeMirror() {
     });
     editor = (window.WebTunEditorAdapter && typeof window.WebTunEditorAdapter.create === 'function')
       ? window.WebTunEditorAdapter.create(ta, cmOpts)
-      : CodeMirror.fromTextArea(ta, cmOpts);
+      : (typeof CodeMirror !== 'undefined' ? CodeMirror.fromTextArea(ta, cmOpts) : null);
+    if (!editor) return null;
     editor.on('change', () => {
       updateEditorDirty();
       autoSaveDraft();
       schedulePreviewLiveReload();
       checkEditorConflicts(editor);
+      scheduleEditorAnalysis(panelState.path, editor);
     });
-    editor.on('cursorActivity', () => updateEditorCursorStatus(editor));
+    editor.on('cursorActivity', () => {
+      updateEditorCursorStatus(editor);
+      updateEditorScopeCrumb(panelState.path, editor);
+    });
     return editor;
   } catch (e) {
     console.warn('initCodeMirror failed:', e);
@@ -96,7 +103,10 @@ function removeDraft(path) { editorBuffers.removeDraft(path); }
 
 
 function getCMmode(fileName) {
-  const m = fileName.match(/\.([^.]+)$/);
+  const base = String(fileName || '').split(/[\\/]/).pop() || '';
+  if (/^dockerfile(\..+)?$/i.test(base)) return 'dockerfile';
+  if (/nginx\.conf$/i.test(base)) return 'nginx';
+  const m = base.match(/\.([^.]+)$/);
   if (!m) return null;
   switch (m[1].toLowerCase()) {
     case 'js': return 'javascript';
@@ -107,7 +117,7 @@ function getCMmode(fileName) {
     case 'json': return {name: 'javascript', json: true};
     case 'py': return 'python';
     case 'html': case 'htm': return 'htmlmixed';
-    case 'css': return 'css';
+    case 'css': case 'scss': return 'css';
     case 'xml': case 'svg': return 'xml';
     case 'c': case 'h': return 'text/x-csrc';
     case 'cpp': case 'cc': case 'hpp': case 'cxx': return 'text/x-c++src';
@@ -120,13 +130,10 @@ function getCMmode(fileName) {
     case 'go': return 'go';
     case 'rs': return 'rust';
     case 'rb': return 'ruby';
-    case 'php': return 'php';
+    case 'php': return 'htmlmixed';
     case 'pl': case 'pm': return 'perl';
     case 'swift': return 'swift';
-    // No kotlin mode exists in the pinned codemirror@5.65.18 bundle, and naming
-    // a mode that was never loaded only produced a CodeMirror warning plus a
-    // silent plain-text fallback. Fall back deliberately instead.
-    case 'kt': case 'kts': return null;
+    case 'kt': case 'kts': return 'kotlin';
     case 'dart': return 'dart';
     case 'lua': return 'lua';
     case 'r': return 'r';
@@ -137,48 +144,9 @@ function getCMmode(fileName) {
   }
 }
 
-// Language modes that are NOT in the first-paint <script> set: fetched only
-// when a file of that type is actually opened (verified present on the CDN for
-// the pinned version). Modes loaded eagerly at boot keep their existing tags.
-const CM_BASE = 'https://cdn.jsdelivr.net/npm/codemirror@5.65.18/';
-const CM_LAZY_MODES = {
-  ruby: 'mode/ruby/ruby.min.js',
-  php: 'mode/php/php.min.js',
-  perl: 'mode/perl/perl.min.js',
-  swift: 'mode/swift/swift.min.js',
-  dart: 'mode/dart/dart.min.js',
-  lua: 'mode/lua/lua.min.js',
-  r: 'mode/r/r.min.js',
-  toml: 'mode/toml/toml.min.js',
-  powershell: 'mode/powershell/powershell.min.js'
-};
-const _cmModeFailed = new Set();
-function cmModeLoaded(name) {
-  if (typeof CodeMirror === 'undefined') return false;
-  try {
-    return !!((CodeMirror.modes && CodeMirror.modes[name]) || (CodeMirror.mimeModes && CodeMirror.mimeModes[name]));
-  } catch { return false; }
-}
-// Resolves the CM mode spec for a filename, fetching the mode script if needed.
-// Never throws: falls back to plain text so the editor always opens.
 async function resolveCMmode(fileName) {
   const spec = getCMmode(fileName);
-  if (!spec) return 'text/plain';
-  const name = typeof spec === 'string' ? spec : spec.name;
-  const url = CM_LAZY_MODES[name];
-  if (!url) return spec;                       // already in the page / MIME-based mode
-  if (cmModeLoaded(name)) return spec;
-  if (_cmModeFailed.has(name)) return 'text/plain';
-  try {
-    await loadScript(CM_BASE + url);
-  } catch (e) {
-    // Offline, blocked, or the asset moved: plain text beats a broken editor.
-    _cmModeFailed.add(name);
-    return 'text/plain';
-  }
-  if (cmModeLoaded(name)) return spec;
-  _cmModeFailed.add(name);
-  return 'text/plain';
+  return spec || 'text/plain';
 }
 
 // Read a text file for an editor surface: binary and size guards, plus the
@@ -297,6 +265,7 @@ async function openFileEditor(path, opts = {}) {
       const ln = Math.max(0, Number(opts.line) - 1);
       openTab.cm.setCursor({ line: ln, ch: opts.ch || 0 });
       if (typeof openTab.cm.scrollIntoView === 'function') openTab.cm.scrollIntoView({ line: ln, ch: 0 }, 80);
+      if (typeof openTab.cm.flashLine === 'function') openTab.cm.flashLine(ln + 1);
     }
     return;
   }
@@ -312,6 +281,7 @@ async function openFileEditor(path, opts = {}) {
       const ln = Math.max(0, Number(opts.line) - 1);
       editor.setCursor({ line: ln, ch: opts.ch || 0 });
       if (typeof editor.scrollIntoView === 'function') editor.scrollIntoView({ line: ln, ch: 0 }, 80);
+      if (typeof editor.flashLine === 'function') editor.flashLine(ln + 1);
     }
     editor?.focus();
     return;
@@ -333,6 +303,7 @@ async function openFileEditor(path, opts = {}) {
     const ln = Math.max(0, Number(opts.line) - 1);
     editor.setCursor({ line: ln, ch: opts.ch || 0 });
     if (typeof editor.scrollIntoView === 'function') editor.scrollIntoView({ line: ln, ch: 0 }, 80);
+    if (typeof editor.flashLine === 'function') editor.flashLine(ln + 1);
   }
 }
 
@@ -428,6 +399,9 @@ async function showTextInPanel(path, content, original, history, mtime, size, in
   if (cm) {
     updateEditorCursorStatus(cm);
     checkEditorConflicts(cm);
+    try { requestSymbolAnalysis(path, buffer.content, cm); } catch {}
+    try { refreshEditorDiffGutter(path, cm); } catch {}
+    try { updateDiagnosticBadge([]); } catch {}
   }
 
   // Desktop: split layout; Mobile: overlay (handled by CSS)
@@ -518,6 +492,7 @@ async function saveFile() {
     }
     toast('Saved ' + fileTabName(buffer.path), 'success');
     try { notifyPreviewFileSaved(); } catch {}
+    try { if (editor) { runEditorDiagnostics(buffer.path, editor); refreshEditorDiffGutter(buffer.path, editor); } } catch {}
   } catch { toast('Save failed — your edits are kept', 'error'); }
   finally { if (panelState.buffer === buffer || !panelState.buffer?.saving) setBtnBusy(button, false); }
 }
@@ -692,7 +667,7 @@ function startOpenFileWatcher() {
   openFileWatchTimer = setInterval(() => tick(false), 10000);
 }
 
-// ── Live File Push via SSE (F-07) ──
+// ── Live File Push via SSE ──
 let _liveFileES = null;
 let _liveFileClientId = null;
 let _liveFileReconnectTimer = null;
@@ -1442,6 +1417,346 @@ function stopLogTail() {
   if (btn) btn.classList.remove('btn-primary');
 }
 
+// ── LSP-Lite: Symbol Outline, Breadcrumb, Relative Paths, Save Diagnostics & Inline Diff Gutter ──
+let _symWorker = null;
+let _symReqSeq = 0;
+const _symCache = new Map();
+const _editorDiagCache = new Map();
+let _symAnalysisTimer = null;
+
+function _ensureSymbolWorker() {
+  if (_symWorker !== null) return _symWorker;
+  if (typeof Worker !== 'undefined') {
+    try {
+      _symWorker = new Worker('js/editor-worker.js');
+      _symWorker.onmessage = (ev) => {
+        const msg = ev && ev.data ? ev.data : {};
+        if (!msg.path) return;
+        _symCache.set(msg.path, { symbols: msg.symbols || [], words: msg.words || [] });
+        const inst = (panelState && panelState.path === msg.path) ? editor : (tabs.find(t => t.type === 'file' && t.path === msg.path)?.cm);
+        if (inst && typeof inst.setCompletions === 'function') {
+          inst.setCompletions(msg.words || [], collectSiblingRelativePaths(msg.path));
+        }
+        if (inst === editor) updateEditorScopeCrumb(msg.path, inst);
+      };
+      return _symWorker;
+    } catch {}
+  }
+  _symWorker = false;
+  return false;
+}
+
+function collectSiblingRelativePaths(filePath) {
+  try {
+    if (!filePath || typeof dirFilesCache === 'undefined') return [];
+    const sep = filePath.includes('\\') ? '\\' : '/';
+    const dir = filePath.slice(0, filePath.lastIndexOf(sep)) || '/';
+    const cached = dirFilesCache && dirFilesCache.get ? dirFilesCache.get(dir) : null;
+    if (!cached || !Array.isArray(cached.entries)) return [];
+    return cached.entries.slice(0, 60).map(e => './' + e.name + (e.isDir ? '/' : ''));
+  } catch { return []; }
+}
+
+function requestSymbolAnalysis(path, text, cm) {
+  if (!path) return;
+  const src = String(text ?? '');
+  const w = _ensureSymbolWorker();
+  if (w) {
+    try {
+      w.postMessage({ id: ++_symReqSeq, type: 'analyze', path, fileName: path.split(/[\\/]/).pop() || path, text: src });
+      return;
+    } catch {}
+  }
+  if (typeof WebTunSymbolParser !== 'undefined' && typeof WebTunSymbolParser.extractSymbolsAndWords === 'function') {
+    const res = WebTunSymbolParser.extractSymbolsAndWords(src, path);
+    _symCache.set(path, res);
+    if (cm && typeof cm.setCompletions === 'function') {
+      cm.setCompletions(res.words, collectSiblingRelativePaths(path));
+    }
+    if (cm === editor) updateEditorScopeCrumb(path, cm);
+  }
+}
+
+function scheduleEditorAnalysis(path, cm) {
+  clearTimeout(_symAnalysisTimer);
+  _symAnalysisTimer = setTimeout(() => {
+    if (path && cm) requestSymbolAnalysis(path, cm.getValue(), cm);
+  }, 450);
+}
+
+function getActiveEditorPath() {
+  const activeTab = typeof tabs !== 'undefined' ? tabs.find(t => t.id === activeTabId) : null;
+  if (activeTab && activeTab.type === 'file' && activeTab.viewer === 'text' && activeTab.path) return activeTab.path;
+  return panelState?.path || '';
+}
+
+function getActiveEditorSymbols(path) {
+  const p = path || getActiveEditorPath();
+  if (!p) return [];
+  const cached = _symCache.get(p);
+  if (cached && Array.isArray(cached.symbols)) return cached.symbols;
+  const cm = getActiveEditorInstance();
+  if (cm && typeof WebTunSymbolParser !== 'undefined') {
+    const res = WebTunSymbolParser.extractSymbolsAndWords(cm.getValue(), p);
+    _symCache.set(p, res);
+    return res.symbols || [];
+  }
+  return [];
+}
+
+function updateEditorScopeCrumb(path, cm) {
+  const el = document.getElementById('editor-scope-crumb');
+  if (!el || !path || !cm) { if (el) el.style.display = 'none'; return; }
+  const cached = _symCache.get(path);
+  const symbols = cached?.symbols || [];
+  if (!symbols.length) { el.style.display = 'none'; return; }
+  const curLine = (cm.getCursor()?.line || 0) + 1;
+  let enclosing = null;
+  for (let i = 0; i < symbols.length; i++) {
+    if (symbols[i].line <= curLine) enclosing = symbols[i];
+    else break;
+  }
+  if (!enclosing) { el.style.display = 'none'; return; }
+  el.textContent = `${enclosing.kind} ${enclosing.name}`;
+  el.style.display = '';
+}
+
+function renderSymbolOutlineList(filterText) {
+  const listEl = document.getElementById('symbol-outline-list');
+  if (!listEl) return;
+  const syms = getActiveEditorSymbols();
+  const q = String(filterText || '').trim().toLowerCase();
+  const filtered = q ? syms.filter(s => s.name.toLowerCase().includes(q) || s.kind.toLowerCase().includes(q)) : syms;
+  listEl.innerHTML = '';
+  if (!filtered.length) {
+    const empty = document.createElement('div');
+    empty.className = 'symbol-outline-empty';
+    empty.textContent = syms.length ? 'No symbols match your filter.' : 'No symbols detected in the current file.';
+    listEl.appendChild(empty);
+    return;
+  }
+  for (const sym of filtered) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'symbol-outline-item';
+    btn.setAttribute('role', 'listitem');
+    btn.style.paddingLeft = (12 + Math.min(4, sym.depth || 0) * 14) + 'px';
+    const kindSpan = document.createElement('span');
+    kindSpan.className = 'sym-kind';
+    kindSpan.textContent = sym.kind;
+    const nameSpan = document.createElement('span');
+    nameSpan.className = 'sym-name';
+    nameSpan.textContent = sym.name;
+    const lineSpan = document.createElement('span');
+    lineSpan.className = 'sym-line';
+    lineSpan.textContent = `:${sym.line}`;
+    btn.append(kindSpan, nameSpan, lineSpan);
+    btn.addEventListener('click', () => {
+      closeOverlay('symbol-outline-overlay');
+      const cm = getActiveEditorInstance();
+      if (cm) {
+        cm.setCursor({ line: Math.max(0, sym.line - 1), ch: 0 });
+        if (typeof cm.scrollIntoView === 'function') cm.scrollIntoView({ line: Math.max(0, sym.line - 1), ch: 0 }, 80);
+        if (typeof cm.flashLine === 'function') cm.flashLine(sym.line);
+        cm.focus();
+      }
+    });
+    listEl.appendChild(btn);
+  }
+}
+
+function openSymbolOutline() {
+  const cm = getActiveEditorInstance();
+  const path = getActiveEditorPath();
+  if (!cm || !path) { toast('Open a text file first', 'info'); return; }
+  requestSymbolAnalysis(path, cm.getValue(), cm);
+  const input = document.getElementById('symbol-outline-filter');
+  if (input) input.value = '';
+  renderSymbolOutlineList('');
+  openOverlay('symbol-outline-overlay');
+  setTimeout(() => input?.focus(), 40);
+}
+
+let _diagJumpIdx = -1;
+let _diagAbortCtrl = null;
+let _diagReqSeq = 0;
+
+function renderDiagnosticDrawer(diags) {
+  const drawer = document.getElementById('editor-diag-drawer');
+  if (!drawer) return;
+  const list = Array.isArray(diags) ? diags : (_editorDiagCache.get(getActiveEditorPath()) || []);
+  if (!list.length) {
+    drawer.innerHTML = '<div class="diag-empty">No diagnostics for this file.</div>';
+    drawer.style.display = 'none';
+    return;
+  }
+  drawer.innerHTML = '';
+  const head = document.createElement('div');
+  head.className = 'diag-drawer-head';
+  const title = document.createElement('span');
+  title.textContent = `Diagnostics (${list.length})`;
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'btn btn-ghost sm';
+  closeBtn.textContent = 'Close';
+  closeBtn.addEventListener('click', () => { drawer.style.display = 'none'; });
+  head.append(title, closeBtn);
+  drawer.appendChild(head);
+
+  const itemsWrap = document.createElement('div');
+  itemsWrap.className = 'diag-drawer-list';
+  for (const d of list) {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'diag-row ' + (d.severity === 'error' ? 'err' : 'warn');
+    const sev = document.createElement('span');
+    sev.className = 'diag-sev';
+    sev.textContent = d.severity === 'error' ? 'ERR' : 'WARN';
+    const msg = document.createElement('span');
+    msg.className = 'diag-msg';
+    msg.textContent = d.message || 'Issue';
+    const loc = document.createElement('span');
+    loc.className = 'diag-loc';
+    loc.textContent = `:${Number(d.line) || 1}:${Number(d.col) || 1}`;
+    row.append(sev, msg, loc);
+    row.addEventListener('click', () => {
+      const cm = getActiveEditorInstance();
+      if (!cm) return;
+      const ln = Math.max(0, (Number(d.line) || 1) - 1);
+      cm.setCursor({ line: ln, ch: Math.max(0, (Number(d.col) || 1) - 1) });
+      if (typeof cm.scrollIntoView === 'function') cm.scrollIntoView({ line: ln, ch: 0 }, 80);
+      if (typeof cm.flashLine === 'function') cm.flashLine(ln + 1);
+      cm.focus();
+    });
+    itemsWrap.appendChild(row);
+  }
+  drawer.appendChild(itemsWrap);
+}
+
+function toggleDiagnosticDrawer() {
+  const drawer = document.getElementById('editor-diag-drawer');
+  const p = getActiveEditorPath();
+  const list = _editorDiagCache.get(p) || [];
+  if (!drawer || !list.length) return jumpNextDiagnostic();
+  if (drawer.style.display === 'none' || !drawer.style.display) {
+    renderDiagnosticDrawer(list);
+    drawer.style.display = 'flex';
+  } else {
+    drawer.style.display = 'none';
+  }
+}
+
+function updateDiagnosticBadge(diags, path) {
+  if (path && Array.isArray(diags)) _editorDiagCache.set(path, diags);
+  const badge = document.getElementById('editor-diag-badge');
+  const drawer = document.getElementById('editor-diag-drawer');
+  if (!badge) return;
+  const list = Array.isArray(diags) ? diags : (_editorDiagCache.get(panelState?.path) || []);
+  if (!list.length) {
+    badge.style.display = 'none';
+    badge.textContent = '';
+    if (drawer) drawer.style.display = 'none';
+    return;
+  }
+  const errs = list.filter(d => d.severity === 'error').length;
+  const warns = list.length - errs;
+  const parts = [];
+  if (errs) parts.push(`${errs} err`);
+  if (warns) parts.push(`${warns} warn`);
+  badge.textContent = parts.join(' · ');
+  badge.classList.toggle('has-err', errs > 0);
+  badge.style.display = '';
+  if (drawer && drawer.style.display === 'flex') renderDiagnosticDrawer(list);
+}
+
+function jumpNextDiagnostic() {
+  const p = getActiveEditorPath();
+  const list = _editorDiagCache.get(p) || [];
+  const cm = getActiveEditorInstance();
+  if (!cm || !list.length) return;
+  _diagJumpIdx = (_diagJumpIdx + 1) % list.length;
+  const d = list[_diagJumpIdx];
+  const ln = Math.max(0, (Number(d.line) || 1) - 1);
+  cm.setCursor({ line: ln, ch: Math.max(0, (Number(d.col) || 1) - 1) });
+  if (typeof cm.scrollIntoView === 'function') cm.scrollIntoView({ line: ln, ch: 0 }, 80);
+  if (typeof cm.flashLine === 'function') cm.flashLine(ln + 1);
+  cm.focus();
+  toast(`${d.source || 'lint'}: ${d.message}`, d.severity === 'error' ? 'error' : 'warning');
+}
+
+async function runEditorDiagnostics(path, cm) {
+  if (!path || !cm) return;
+  if (_diagAbortCtrl) {
+    try { _diagAbortCtrl.abort(); } catch {}
+    _diagAbortCtrl = null;
+  }
+  const seq = ++_diagReqSeq;
+  if (!/\.(js|jsx|mjs|cjs|ts|tsx|py|sh|bash)$/i.test(path)) {
+    try { cm.setDiagnostics([]); } catch {}
+    if (cm === editor) updateDiagnosticBadge([], path);
+    return;
+  }
+  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+  _diagAbortCtrl = ctrl;
+  try {
+    const res = await api('/api/files/diagnostics', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path }),
+      signal: ctrl ? ctrl.signal : undefined,
+    });
+    if (seq !== _diagReqSeq) return;
+    const list = Array.isArray(res?.diagnostics) ? res.diagnostics : [];
+    _editorDiagCache.set(path, list);
+    if (typeof cm.setDiagnostics === 'function') cm.setDiagnostics(list);
+    if (cm === editor) updateDiagnosticBadge(list, path);
+  } catch (e) {
+    if (e && e.name === 'AbortError') return;
+  } finally {
+    if (_diagAbortCtrl === ctrl) _diagAbortCtrl = null;
+  }
+}
+
+function parseUnifiedDiffLines(diffText) {
+  const map = new Map();
+  if (!diffText) return map;
+  const lines = String(diffText).split('\n');
+  let curLine = 0;
+  let inHunk = false;
+  for (const line of lines) {
+    const hm = line.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+    if (hm) {
+      curLine = parseInt(hm[1], 10) || 1;
+      inHunk = true;
+      continue;
+    }
+    if (!inHunk) continue;
+    if (line.startsWith('+') && !line.startsWith('+++')) {
+      map.set(curLine, 'add');
+      curLine++;
+    } else if (line.startsWith('-') && !line.startsWith('---')) {
+      map.set(Math.max(1, curLine), 'del');
+    } else if (line.startsWith(' ')) {
+      curLine++;
+    }
+  }
+  return map;
+}
+
+async function refreshEditorDiffGutter(path, cm) {
+  if (!path || !cm || typeof cm.setDiffLines !== 'function') return;
+  try {
+    const res = await api(`/api/git/diff?path=${encodeURIComponent(path)}`, { silent: true });
+    if (res && typeof res.diff === 'string') {
+      cm.setDiffLines(parseUnifiedDiffLines(res.diff));
+    } else {
+      cm.setDiffLines(new Map());
+    }
+  } catch {
+    try { cm.setDiffLines(new Map()); } catch {}
+  }
+}
+
 // Declarative controls owned by this feature.
 uiActions.register("click", {
   "close-editor": function (event) { return closeEditor(); },
@@ -1467,6 +1782,11 @@ uiActions.register("click", {
   "conflict-accept-theirs": function (event) { return resolveEditorConflict('theirs'); },
   "conflict-accept-both": function (event) { return resolveEditorConflict('both'); },
   "open-csv-grid-view": function (event) { if (panelState.path) return openOfficeViewer(panelState.path); },
+  "open-symbol-outline": function (event) { if (typeof closeEditorMoreMenu === 'function') closeEditorMoreMenu(); return openSymbolOutline(); },
+  "jump-next-diagnostic": function (event) { return toggleDiagnosticDrawer(); },
+  "editor-fold-all": function (event) { if (typeof closeEditorMoreMenu === 'function') closeEditorMoreMenu(); getActiveEditorInstance()?.foldAll?.(); },
+  "editor-unfold-all": function (event) { if (typeof closeEditorMoreMenu === 'function') closeEditorMoreMenu(); getActiveEditorInstance()?.unfoldAll?.(); },
+  "close-overlay-symbol-outline-overlay": function (event) { return closeOverlay('symbol-outline-overlay'); },
   "close-overlay-rename-overlay": function (event) { return closeOverlay('rename-overlay'); },
   "close-overlay-newfolder-overlay": function (event) { return closeOverlay('newfolder-overlay'); },
   "close-overlay-newfile-overlay": function (event) { return closeOverlay('newfile-overlay'); },
@@ -1475,6 +1795,7 @@ uiActions.register("click", {
 });
 uiActions.register("input", {
   "editor-find-query": function (event) { return computeEditorFindMatches(); },
+  "filter-symbol-outline": function (event) { return renderSymbolOutlineList(event.target?.value || ''); },
 });
 uiActions.register("keydown", {
   "editor-find-key": function (event) {
@@ -1488,5 +1809,14 @@ uiActions.register("keydown", {
   "editor-goto-key": function (event) {
     if (event.key === 'Enter') { event.preventDefault(); return editorGotoLine(); }
     if (event.key === 'Escape') { event.preventDefault(); return closeEditorFindBar(); }
+  },
+  "symbol-outline-key": function (event) {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      document.querySelector('#symbol-outline-list .symbol-outline-item')?.click();
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      closeOverlay('symbol-outline-overlay');
+    }
   }
 });

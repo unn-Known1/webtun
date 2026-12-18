@@ -1,6 +1,6 @@
 # WebTun — System Architecture & System Design Principles
 
-**Code baseline**: v2.4.5
+**Code baseline**: v2.4.6
 
 **Author / Maintainer**: Gaurang Patel ([unn-Known1](https://github.com/unn-Known1))  
 **Target Environment**: Node.js ≥ 18.0.0, Linux / macOS / Windows, Web Browsers (PWA), Electron Desktop Application  

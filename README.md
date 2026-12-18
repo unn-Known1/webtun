@@ -266,6 +266,10 @@ See [the architecture guide](docs/SYSTEM_ARCHITECTURE_AND_DESIGN_PRINCIPLES.md) 
 
 ## Changelog
 
+### v2.4.6
+- **Notification Center, Preferences & Terminal Alerts** — added live search, type filter chips (Errors, Warnings, Success), and quick preferences tray (sound alerts, toast banners, desktop alerts) to the Notification Center drawer; fixed shared `AudioContext` reuse, backdrop inert handling, and unread badge sync; added terminal OSC 9 / OSC 777 notification dispatch and background tab process-exit alerts.
+- **Dependencies & Codebase Maintenance** — updated runtime, dev, and override dependencies to latest versions and cleaned up obsolete audit/review artifacts and inline reference comments.
+
 ### v2.4.5
 - **Build & Verification Tooling** — added standard `lint` verification script in `package.json` linked to codebase integrity assertions, verified native `node-pty` compilation with Python PTY fallback, and confirmed complete headless browser test coverage.
 

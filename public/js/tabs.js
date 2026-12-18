@@ -205,6 +205,10 @@ function notifyTabExited(tab) {
     tab.el?.classList.add('is-exited');
     tab.el?.classList.remove('has-activity');
     if (typeof refreshTileHeader === 'function') refreshTileHeader(tab);
+    if (tab.id !== activeTabId || document.hidden) {
+      const name = tab.customTitle || tab.title || ('Tab ' + tab.id);
+      if (typeof toast === 'function') toast(`Terminal process exited (${name})`, 'info');
+    }
   } catch {}
 }
 function clearTabExited(tab) {
@@ -1006,7 +1010,7 @@ function createTabButton(tab) {
 
   // Tabs append straight in. The create buttons moved out of #tab-scroll so
   // they no longer serve as an insertion anchor and can hold a stable position
-  // regardless of scroll overflow (D-14).
+  // regardless of scroll overflow.
   const scroll = document.getElementById('tab-scroll');
   scroll.appendChild(tabEl);
   tab.el = tabEl;
@@ -1021,7 +1025,7 @@ function createTerminalWrapper(tab) {
   const loading = document.createElement('div');
   loading.className = 'term-loading';
   // Announced: a screen-reader user otherwise gets silence through the connect
-  // window and every reconnect (S-16).
+  // window and every reconnect.
   loading.setAttribute('role', 'status');
   loading.setAttribute('aria-live', 'polite');
   loading.innerHTML = '<span class="tl-spinner"></span><span>Connecting…</span>';
@@ -1484,13 +1488,13 @@ async function activateTab(id) {
   try { hideTabMenus(); } catch {}
   // Mobile key bar is terminal-only — the reconciler already hides it for
   // preview/file tabs, and re-showing it here could restore it without the
-  // docked class (M-21).
+  // docked class.
   try { if (typeof applyMobileKeyBarState === 'function') applyMobileKeyBarState(); } catch {}
   // File tabs share one editor panel: mount it into the tab that just became
   // active, and hand it back to its own split when any other tab takes over.
   // Awaited: a refused open abandons the tab and re-activates elsewhere, so
   // firing-and-forgetting let activation jump twice.
-  // Lazy CodeMirror (P-025): release the previous file tab's editor to free
+  // Lazy CodeMirror: release the previous file tab's editor to free
   // memory when switching away (unless tile view keeps all tabs live).
   try {
     if (typeof tilesMode === 'undefined' || !tilesMode) {
@@ -1844,12 +1848,11 @@ function persistTilesState() {
 function toggleTiles(force) {
   if (typeof force === 'boolean') tilesMode = force;
   else tilesMode = !tilesMode;
-  // G9: degenerate single-tab toggle gets a hint instead of an empty grid.
+  // Degenerate single-tab toggle gets a hint instead of an empty grid.
   if (tilesMode && tabs.filter(t => !t.closed).length < 2) {
     try { toast('Tile View needs at least 2 tabs — open another tab first', 'info'); } catch {}
   }
-  // The header's tiles button is gone (D-01): the More menu is the home for
-  // Tiles Mode, so reflect the active state there instead of on a removed node.
+  // Reflect the active state on the More-menu item.
   document.querySelectorAll('[data-more-item="tiles"]').forEach(el => {
     el.classList.toggle('active', tilesMode);
     el.setAttribute('aria-pressed', String(tilesMode));

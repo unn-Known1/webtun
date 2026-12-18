@@ -1,22 +1,45 @@
+# Dependencies & build output
 node_modules/
-.env
-.env.*
-*.log
-*.tgz
-webtun.pid
-.tunnels.json
-.cmdhist.json
-.opencode/
 dist/
 release/
+build/
+*.tgz
+
+# Environment & runtime state
+.env
+.env.*
+!.env.example
+*.log
+*.pid
 tunnel-url.txt
-# OS / editor artifacts
+.tunnels.json
+.cmdhist.json
+.sessions.json
+.session-labels.json
+.ssh-state.json
+.trusted-devices.json
+.webauthn.json
+.users.json
+hosts.json
+license.json
+pending-licenses.json
+audit-log.json
+library.json
+bookmarks.json
+policy.json
+
+# OS, editor & agent artifacts
 .DS_Store
 Thumbs.db
 .idea/
 .vscode/
-# Test / coverage output
+.opencode/
+.aistudio/
+
+# Test & coverage output
 coverage/
 .nyc_output/
 test-results/
 playwright-report/
+blob-report/
+playwright/.cache/

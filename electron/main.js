@@ -97,8 +97,7 @@ const PIN = process.env.PIN || '';
 // Packaged layout: app.asar contains node_modules, except whatever asarUnpack lists
 // (currently only node-pty) which lives under app.asar.unpacked. So the first two
 // candidates are asar-then-unpacked; the rest are fallbacks for portable/`--dir`
-// builds where the tree sits beside the executable. Only node-pty is native — see
-// the "//electron-build" note in package.json before adding dependencies.
+// builds where the tree sits beside the executable. Only node-pty is native.
 function resolveNodeModules() {
   if (app.isPackaged) {
     const candidates = [
@@ -463,7 +462,7 @@ ipcMain.handle('set-autostart', (event, enabled) => {
   return app.getLoginItemSettings().openAtLogin;
 });
 
-// ── Multi-Server Hub (F-04) ──────────────────────────────────
+// ── Multi-Server Hub ──────────────────────────────────────────
 ipcMain.handle('hosts:probe', async (event, rawUrl) => {
   if (!isLocalRenderer(event)) return { online: false, error: 'Forbidden' };
   if (!isAllowedHostUrl(rawUrl)) return { online: false, error: 'Invalid URL' };

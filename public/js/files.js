@@ -269,7 +269,7 @@ function renderFileListData(data, dir, prevPath) {
   const VIRTUAL_THRESHOLD = 200;
 
   if (files.length >= VIRTUAL_THRESHOLD) {
-    // F-08 Phase 1: Windowed virtualization for large directories (200+ items)
+    // Windowed virtualization for large directories (200+ items)
     for (const [, orphan] of oldMap) orphan.remove();
     _mountVirtualizedFileList(list, data, files, prevPath);
   } else {
@@ -394,7 +394,7 @@ function renderFileListData(data, dir, prevPath) {
   }
 }
 
-// ── Windowed File List Virtualizer (F-08 Phase 1) ──
+// ── Windowed File List Virtualizer ──
 let _vflState = null;
 let _vflScrollHandler = null;
 const _VFL_ROW_H = 48;

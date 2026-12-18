@@ -396,8 +396,7 @@ function renderSecurityAlert() {
   if (!btn) return;
   const n = getPendingAlerts().length;
   btn.style.display = n ? '' : 'none';
-  // The badge component hides itself when empty, so only the text is set —
-  // the previous inline display juggling fought the shared rule (S-23).
+  // The badge component hides itself when empty, so only the text is set.
   if (count) count.textContent = n > 1 ? String(n) : '';
   if (n) btn.setAttribute('aria-label', n === 1 ? 'Security alert: 1 unreviewed login' : `Security alert: ${n} unreviewed logins`);
   else btn.removeAttribute('aria-label');
@@ -686,11 +685,40 @@ async function refreshLicense() {
     try { statusEl.style.color = ''; } catch {}
     statusEl.textContent = 'Active (' + plan + (exp ? ', renews ' + exp : '') + ').';
   }
+  updateLicenseGraceBanner(r);
   refreshRenewals();
   try { loadRuntimePolicy(); } catch {}
   try { refreshAuditLog(); } catch {}
   try { refreshPasskeys(); } catch {}
   try { refreshUsers(); } catch {}
+}
+
+let _licBannerDismissed = false;
+function updateLicenseGraceBanner(r) {
+  const banner = document.getElementById('lic-grace-banner');
+  const textEl = document.getElementById('lic-grace-text');
+  if (!banner || !textEl) return;
+  if (!r || !r.enforce || _licBannerDismissed) {
+    banner.style.display = 'none';
+    return;
+  }
+  const plan = r.plan || 'free';
+  if (r.grace) {
+    const until = r.expiry ? new Date(r.expiry + 7 * 86400000).toLocaleDateString() : 'soon';
+    textEl.textContent = `Your ${plan.charAt(0).toUpperCase() + plan.slice(1)} license is in its 7-day grace period until ${until}. Renew to keep paid limits — your terminal stays unlocked.`;
+    banner.style.display = 'flex';
+  } else if (r.expired && plan === 'free') {
+    textEl.textContent = 'Your WebTun license has expired — Free limits currently apply. Renew anytime in Settings → Security.';
+    banner.style.display = 'flex';
+  } else {
+    banner.style.display = 'none';
+  }
+}
+
+function dismissLicenseGraceBanner() {
+  _licBannerDismissed = true;
+  const banner = document.getElementById('lic-grace-banner');
+  if (banner) banner.style.display = 'none';
 }
 async function saveLicenseKey() {
   const input = document.getElementById('lic-key');
@@ -999,7 +1027,7 @@ async function clearAuditLog() {
   }
 }
 
-// ── WebAuthn / Passkeys (F-05) ──
+// ── WebAuthn / Passkeys ──
 function _b64uToBuf(b64u) {
   const pad = '='.repeat((4 - (b64u.length % 4)) % 4);
   const b64 = String(b64u).replace(/-/g, '+').replace(/_/g, '/') + pad;
@@ -1202,7 +1230,7 @@ async function deletePasskey(id) {
   }
 }
 
-// ── Multi-User RBAC (F-06) ──
+// ── Multi-User RBAC ──
 async function refreshUsers() {
   const list = document.getElementById('users-list');
   const sec = document.getElementById('users-section');
@@ -1332,6 +1360,7 @@ uiActions.register("click", {
   "refresh-license": function (event) { return refreshLicense(); },
   "save-license-key": function (event) { return saveLicenseKey(); },
   "remove-license-key": function (event) { return removeLicenseKey(); },
+  "dismiss-lic-grace-banner": function () { return dismissLicenseGraceBanner(); },
   "start-checkout-pro": function (event) { return startCheckout('pro'); },
   "start-checkout": function () { return startCheckout(); },
   "request-license-email": function () { return requestLicenseEmail(); },

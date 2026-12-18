@@ -143,7 +143,7 @@ function applyPreviewWidth(tab) {
   const w = tab.previewWidth || 'full';
   try {
     // Class-driven so the framed-device styling doesn't depend on matching an
-    // inline style attribute from CSS (the S-21 idiom).
+    // inline style attribute from CSS.
     const isFull = w === 'full';
     tab.iframe.classList.toggle('device-width', !isFull);
     tab.iframe.style.maxWidth = isFull ? '' : w + 'px';

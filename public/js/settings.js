@@ -63,11 +63,14 @@ function loadSettings() {
 }
 
 let _saveSettingsTimer = null;
-function saveSettings() {
+function saveSettings(opts) {
   if (_saveSettingsTimer) clearTimeout(_saveSettingsTimer);
   _saveSettingsTimer = setTimeout(() => {
     _saveSettingsTimer = null;
     safeStorage.setItem('wt-settings', JSON.stringify(settings));
+    if (!(opts && opts.fromSync) && window.wtSync && typeof window.wtSync.broadcastSettings === 'function') {
+      try { window.wtSync.broadcastSettings(settings); } catch {}
+    }
   }, 150);
 }
 
@@ -117,7 +120,7 @@ function toggleSetting(k) {
   }
   saveSettings();
   if (k === 'mobilekeys') {
-    // Turning the bar off must also clear any row the user had opened (M-21).
+    // Turning the bar off must also clear any row the user had opened.
     if (!settings.mobilekeys) _ctrlRowOpen = false;
     if (typeof applyMobileKeyBarState === 'function') applyMobileKeyBarState();
   }
@@ -230,7 +233,7 @@ function setBackdropInert(on) {
 // The drawers hide themselves with translateX(100%) alone, so while closed
 // their ~200 Settings controls and the whole Notification Center stayed in
 // the tab order — tabbing from the header walked all of it before reaching
-// the workspace (S-10). inert removes them; the open helper reverses it so the
+// the workspace. inert removes them; the open helper reverses it so the
 // slide-in transition still plays.
 function setPanelInert(id, inert) {
   const el = document.getElementById(id);
@@ -265,12 +268,12 @@ function openSettings(section) {
     panel.classList.add('open');
     // The drawer is modal at every width (it inerts the workspace and traps
     // focus), so the scrim is no longer mobile-only — without it the drawer read
-    // as a static third column while clicks silently did nothing (D-15).
+    // as a static third column while clicks silently did nothing.
     const scrim = document.getElementById('drawer-backdrop');
     if (scrim) { scrim.classList.add('active'); scrim.classList.toggle('desktop-modal', window.innerWidth > 768); }
     if (window.innerWidth <= 768 && typeof triggerHaptic === 'function') triggerHaptic('light');
     // Clear inert BEFORE focusing anything inside, or the focus call and the
-    // focus trap both operate on an inert subtree (S-10).
+    // focus trap both operate on an inert subtree.
     setPanelInert('settings-panel', false);
     setupSettingsSections();
     updateSecurityUI();
@@ -544,7 +547,7 @@ function filterSettings(q) {
   document.getElementById('settings-no-match').style.display = anyVisible ? 'none' : 'block';
 }
 const FREE_THEMES = ['system', 'light'];
-function applyTheme(theme, save = true) {
+function applyTheme(theme, save = true, opts = null) {
   // Free plan (when caps are enforced) only gets system + light themes.
   const enforce = window.licenseEnforce === true;
   const plan = window.licensePlan || 'free';
@@ -573,7 +576,12 @@ function applyTheme(theme, save = true) {
   const themeColor = getComputedStyle(document.documentElement || document.body).getPropertyValue('--bg2').trim();
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta && themeColor) meta.content = themeColor;
-  if (save) saveSettings();
+  if (save) {
+    saveSettings(opts);
+    if (!(opts && opts.fromSync) && window.wtSync && typeof window.wtSync.broadcastTheme === 'function') {
+      try { window.wtSync.broadcastTheme(theme); } catch {}
+    }
+  }
 }
 
 function updateThemeOptions() {
@@ -660,7 +668,7 @@ function applySidebarState() {
   } else {
     sb.classList.remove('mobile-open');
     sb.classList.toggle('hidden', !sidebarOpen);
-    // Don't clear the scrim if a modal drawer is currently using it (D-15).
+    // Don't clear the scrim if a modal drawer is currently using it.
     if (!document.getElementById('settings-panel')?.classList.contains('open') &&
         !document.getElementById('notif-panel')?.classList.contains('open')) {
       document.getElementById('drawer-backdrop')?.classList.remove('active', 'desktop-modal');
@@ -900,7 +908,7 @@ function updateSidebarNarrowClass() {
 
 // The class used to be applied only from the resize handler and from
 // restoreSidebarWidth(), which returns early when nothing is stored — so a
-// fresh load never had it, and the toolbar flipped layout mid-session (D-03).
+// fresh load never had it, and the toolbar flipped layout mid-session.
 // An observer tracks the real width however it got there.
 function setupSidebarNarrowObserver() {
   const sb = document.getElementById('sidebar');
@@ -915,7 +923,7 @@ function setupSidebarNarrowObserver() {
 // (from dragging, or from a restored value) which beats both media queries and
 // left a 500px sidebar on a 900px window. Clearing the inline width above the
 // breakpoint hands control back to CSS; below it we clamp and also update
-// --sidebar-w, which the horizontal editor split reads for its max-width (D-10).
+// --sidebar-w, which the horizontal editor split reads for its max-width.
 function applySidebarWidthToViewport() {
   const sb = document.getElementById('sidebar');
   if (!sb || window.innerWidth <= 768) return;
@@ -1008,7 +1016,7 @@ function restoreSidebarWidth() {
 // EDITOR PANEL TOOLBAR DENSITY
 // ═══════════════════════════════════════════════════════
 // The toolbar needs roughly 350px but the panel defaults to 300px and
-// #editor-view clips its overflow, so Save used to disappear (D-07). Below the
+// #editor-view clips its overflow, so Save used to disappear. Below the
 // threshold the optional toggles are dropped instead of clipping the primary
 // action. Width comes from the observer, so it tracks dragging, the split
 // orientation, and the panel being docked into a file tab.

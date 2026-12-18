@@ -859,7 +859,7 @@ async function renderOfficeDocx(buf) {
   const wrap = document.createElement('div');
   wrap.innerHTML = DOMPurify.sanitize(html);
   // Drop remote images that could leak the session to third parties, and lazy-hydrate
-  // embedded data: images below the fold via IntersectionObserver (F-08 Phase 1).
+  // embedded data: images below the fold via IntersectionObserver.
   const lazyImgs = [];
   wrap.querySelectorAll('img').forEach((img, idx) => {
     const src = img.getAttribute('src') || '';
@@ -1185,7 +1185,7 @@ function isAbsoluteUrlForHtml(url) {
   return /^(?:[a-z][a-z0-9+.-]*:|\/\/|data:|blob:|#)/i.test(url.trim());
 }
 // Single-purpose preview token so frame-readable preview DOM never carries the
-// live session secret (audit run-1 F1). Returns null in open mode (nothing to
+// live session secret. Returns null in open mode (nothing to
 // protect); throws when authed but minting fails, and every preview renderer
 // toasts and treats that as fail-closed (no preview, never a session-bearing one).
 async function mintPreviewFileToken(path) {

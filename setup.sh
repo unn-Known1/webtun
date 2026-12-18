@@ -190,7 +190,7 @@ else
   IFS=$READ_IFS read -rsp "  PIN (hidden, press Enter for none): " INPUT_PIN
   echo ""
 
-  # Use printf with %s to avoid heredoc expansion (prevents $(cmd) execution) (F84)
+  # Use printf with %s to avoid heredoc expansion (prevents $(cmd) execution)
   # The PIN is a secret: the default umask (022) left this file world-readable
   # at 0644, unlike the 0600 atomic writes the runtime uses for rotation.
   #
@@ -413,7 +413,7 @@ if [ -f "$SCRIPT_DIR/webtun.pid" ]; then
     fi
   fi
 fi
-# Narrow pkill to this dir to avoid killing other users' server.js (F85)
+# Narrow pkill to this dir to avoid killing other users' server.js
 # Whole seconds only: macOS /bin/sleep rejects fractional arguments, and with
 # `set -e` a `sleep 0.5` aborted the entire setup on Darwin.
 pkill -f "node.*$SCRIPT_DIR/server\.js" 2>/dev/null || true
@@ -460,7 +460,7 @@ else
   SERVER_PID="systemd"
 fi
 
-# Wait for server — verify pid alive to avoid hitting old instance (F85)
+# Wait for server — verify pid alive to avoid hitting old instance
 SERVER_UP=false
 for _ in {1..10}; do
   sleep 1

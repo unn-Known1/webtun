@@ -26,7 +26,7 @@
       // Read --bg2 from the stylesheet instead of keeping a duplicate map here.
       // The old map had two dead keys (nord, catppuccin — not real theme names)
       // and omitted solarized, monokai and oled, so those three showed light
-      // browser chrome until the user re-picked the theme (S-12).
+      // browser chrome until the user re-picked the theme.
       // CSS may not be parsed yet when this runs in <head>: retry once the
       // stylesheet loads so the meta theme-color is correct on first paint.
       const updateMeta = () => {

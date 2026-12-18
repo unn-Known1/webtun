@@ -1,4 +1,4 @@
-// ── Unified Command Palette (F-03) ──
+// ── Unified Command Palette ──
 // Upgrades #finder-overlay into a prefix-aware, fuzzy command & file palette
 // with zero-char recents, instant local providers, and incremental /api/search merge.
 let _paletteTimer = null;
@@ -74,7 +74,28 @@ function _paletteCommands() {
     { id: 'cmd:rail-git', title: 'Show Git Sidebar', subtitle: 'Switch left rail to Source Control', badge: 'Command', run: () => { if (typeof selectRailPane === 'function') selectRailPane('git', { forceOpen: true }); } },
     { id: 'cmd:rail-services', title: 'Show Services Sidebar', subtitle: 'Switch left rail to Services & Containers', badge: 'Command', run: () => { if (typeof selectRailPane === 'function') selectRailPane('services', { forceOpen: true }); } },
     { id: 'cmd:rail-snippets', title: 'Show Snippets Sidebar', subtitle: 'Switch left rail to Snippets & History', badge: 'Command', run: () => { if (typeof selectRailPane === 'function') selectRailPane('snippets', { forceOpen: true }); } },
+    { id: 'cmd:sym-outline', title: 'Editor: Symbol Outline', subtitle: 'Jump to functions, classes, headings in active file (Ctrl+Shift+O)', badge: 'Editor', run: () => { if (typeof openSymbolOutline === 'function') openSymbolOutline(); } },
+    { id: 'cmd:fold-all', title: 'Editor: Fold All Blocks', subtitle: 'Collapse all foldable regions in active editor', badge: 'Editor', run: () => { const cm = typeof getActiveEditorInstance === 'function' ? getActiveEditorInstance() : null; if (cm && typeof cm.foldAll === 'function') cm.foldAll(); } },
+    { id: 'cmd:unfold-all', title: 'Editor: Unfold All Blocks', subtitle: 'Expand all folded regions in active editor', badge: 'Editor', run: () => { const cm = typeof getActiveEditorInstance === 'function' ? getActiveEditorInstance() : null; if (cm && typeof cm.unfoldAll === 'function') cm.unfoldAll(); } },
+    { id: 'cmd:ws-save', title: 'Workspace: Save Current Preset', subtitle: 'Save tile layout, split ratio, sidebar rail, and tab directories', badge: 'Workspace', run: () => { if (typeof promptSaveWorkspacePreset === 'function') promptSaveWorkspacePreset(); } },
+    { id: 'cmd:ws-switch', title: 'Workspace: Switch Preset', subtitle: 'Open saved workspace layouts for this host', badge: 'Workspace', run: () => { if (typeof openWorkspacePresetsModal === 'function') openWorkspacePresetsModal(); } },
   ];
+  try {
+    if (typeof loadWorkspacePresets === 'function') {
+      const presets = loadWorkspacePresets();
+      for (const p of presets) {
+        if (!p || !p.id || !p.name) continue;
+        const cnt = Array.isArray(p.tabs) ? p.tabs.length : 0;
+        list.push({
+          id: `ws:${p.id}`,
+          title: `Workspace: ${p.name}`,
+          subtitle: `${cnt} tab${cnt === 1 ? '' : 's'} · ${p.tilesMode ? `Tiles (${p.tilesLayout || 'grid'})` : 'Single focus'}`,
+          badge: 'Workspace',
+          run: () => { if (typeof applyWorkspacePreset === 'function') return applyWorkspacePreset(p.id); },
+        });
+      }
+    }
+  } catch {}
   const themes = ['system', 'tokyonight', 'light', 'catppuccin-latte', 'nord-light', 'solarized', 'gruvbox', 'dracula', 'monokai', 'oled'];
   for (const th of themes) {
     list.push({
@@ -119,6 +140,29 @@ function _collectLocalPaletteItems(prefix, q) {
           run: () => {
             if (typeof getTabById === 'function' && !getTabById(t.id)) { toast('Tab no longer open', 'warning'); return; }
             return activateTab(t.id);
+          },
+        });
+      }
+    }
+    const syms = typeof getActiveEditorSymbols === 'function' ? getActiveEditorSymbols() : [];
+    for (const sym of syms) {
+      const score = _fuzzyScore(q, `${sym.name} ${sym.kind}`);
+      if (score > 0) {
+        items.push({
+          id: `sym:${sym.line}:${sym.name}`,
+          kind: 'symbol',
+          title: sym.name,
+          subtitle: `${sym.kind} · line ${sym.line}`,
+          badge: 'Symbol',
+          score: score + (prefix === '@' ? 65 : 15),
+          run: () => {
+            const cm = typeof getActiveEditorInstance === 'function' ? getActiveEditorInstance() : null;
+            if (!cm) return;
+            const ln = Math.max(0, (sym.line || 1) - 1);
+            cm.setCursor({ line: ln, ch: 0 });
+            if (typeof cm.scrollIntoView === 'function') cm.scrollIntoView({ line: ln, ch: 0 }, 80);
+            if (typeof cm.flashLine === 'function') cm.flashLine(sym.line);
+            cm.focus();
           },
         });
       }

@@ -380,6 +380,7 @@ function releaseFileTabResources(tab, { discard = tab?.closed } = {}) {
   tab.document.buffer?.setContent(tab.cm ? tab.cm.getValue() : tab.document.buffer.content);
   tab.document.clear({ discard });
   tab.previewGeneration = (tab.previewGeneration || 0) + 1;
+  try { if (tab.cm && typeof tab.cm.destroy === 'function') tab.cm.destroy(); } catch {}
   tab.cm = null;
   tab.editorReady = null;
   tab.viewState = null;
@@ -534,6 +535,7 @@ function releaseTabEditor(tab) {
     if (tab.document && tab.document.buffer) tab.document.buffer.setContent(content);
     tab.seed = { content, original: tab.document.buffer ? tab.document.buffer.original : content, history, cursor, buffer: tab.document.buffer };
   } catch {}
+  try { if (tab.cm && typeof tab.cm.destroy === 'function') tab.cm.destroy(); } catch {}
   try { if (tab.fteHost) tab.fteHost.innerHTML = ''; } catch {}
   tab.cm = null;
   tab.editorReady = null;
@@ -625,14 +627,14 @@ async function initializeTabEditor(tab, seed, opts = {}) {
   buildTabEditorChrome(tab);
   if (!tab.fteHost) return false;
 
-  const loaded = typeof ensureCodeMirrorLoaded === 'function' ? await ensureCodeMirrorLoaded() : (typeof CodeMirror !== 'undefined');
+  const loaded = typeof ensureCodeMirrorLoaded === 'function' ? await ensureCodeMirrorLoaded() : (typeof WebTunCM6 !== 'undefined' || typeof CodeMirror !== 'undefined');
   if (tab.closed) { data.buffer?.release(); return false; }
   const buffer = tab.document.buffer || tab.document.open(tab.path, data, data.buffer);
   tab.document.onChange = () => { paintTabDirty(tab); if (!buffer.extChanged) setTabExtChanged(tab, false); };
   let cm = null;
-  if (loaded && typeof CodeMirror !== 'undefined') {
+  if (loaded && (typeof WebTunCM6 !== 'undefined' || typeof CodeMirror !== 'undefined')) {
     try {
-      cm = CodeMirror(tab.fteHost, Object.assign({}, CM_BASE_OPTIONS, {
+      const cmOpts = Object.assign({}, CM_BASE_OPTIONS, {
         value: buffer.content,
         extraKeys: {
           'Ctrl-S': () => saveTabFile(tab),
@@ -641,13 +643,18 @@ async function initializeTabEditor(tab, seed, opts = {}) {
           'Cmd-F': () => { activateTab(tab.id); toggleEditorFind(); },
           'Ctrl-H': () => { activateTab(tab.id); toggleEditorFind(true); },
           'Ctrl-G': () => { activateTab(tab.id); toggleEditorFind(false, true); },
+          'Ctrl-Shift-O': () => { activateTab(tab.id); if (typeof openSymbolOutline === 'function') openSymbolOutline(); },
+          'Cmd-Shift-O': () => { activateTab(tab.id); if (typeof openSymbolOutline === 'function') openSymbolOutline(); },
           // Esc closes find bar if open, otherwise inert in a tile.
           'Esc': () => {
             const fb = document.getElementById('editor-find-bar');
             if (fb && fb.style.display !== 'none') closeEditorFindBar();
           },
         },
-      }));
+      });
+      cm = (window.WebTunEditorAdapter && typeof window.WebTunEditorAdapter.create === 'function')
+        ? window.WebTunEditorAdapter.create(tab.fteHost, cmOpts)
+        : (typeof CodeMirror !== 'undefined' ? CodeMirror(tab.fteHost, cmOpts) : null);
     } catch (e) {
       console.warn('CodeMirror tab creation failed:', e);
     }
@@ -701,7 +708,12 @@ async function initializeTabEditor(tab, seed, opts = {}) {
   if (data.history) { try { cm.setHistory(data.history); } catch (e) { console.warn('Undo history restore failed:', e); } }
   if (data.cursor) { try { cm.setCursor(data.cursor); } catch {} }
   if (!cm.isFallback) {
-    cm.on('change', () => { markTabDirty(tab); scheduleTabDraft(tab); scheduleTabPreview(tab); });
+    cm.on('change', () => {
+      markTabDirty(tab);
+      scheduleTabDraft(tab);
+      scheduleTabPreview(tab);
+      if (typeof scheduleEditorAnalysis === 'function') scheduleEditorAnalysis(tab.path, cm);
+    });
     cm.on('cursorActivity', () => {
       if (tab.fteCursor && typeof cm.getCursor === 'function') {
         const cur = cm.getCursor();
@@ -718,6 +730,12 @@ async function initializeTabEditor(tab, seed, opts = {}) {
     else if (data && data.largeFile) flashTabStatus(tab, 'Large file — mounted in tile');
   } catch {}
   try { cm.setOption('mode', await resolveCMmode(fileTabName(tab.path))); } catch (e) { console.warn('Mode resolve failed:', e); }
+  try {
+    if (!cm.isFallback) {
+      if (typeof requestSymbolAnalysis === 'function') requestSymbolAnalysis(tab.path, buffer.content, cm);
+      if (typeof refreshEditorDiffGutter === 'function') refreshEditorDiffGutter(tab.path, cm);
+    }
+  } catch {}
   return !tab.closed;
 }
 
@@ -1058,6 +1076,9 @@ function paintTabDirty(tab) {
 function markTabDirty(tab) {
   if (tab?.cm) tab.document.buffer?.setContent(tab.cm.getValue());
   paintTabDirty(tab);
+  if (tab?.path && window.wtSync && typeof window.wtSync.broadcastDirtyFile === 'function') {
+    try { window.wtSync.broadcastDirtyFile(tab.path, !!tab.document?.buffer?.dirty); } catch {}
+  }
 }
 
 // Same 2s debounce and same `wt-draft:<path>` keys as the panel, so a draft written by
@@ -1085,6 +1106,12 @@ async function saveTabFile(tab) {
     }
     toast('Saved ' + fileTabName(buffer.path), 'success');
     try { notifyPreviewFileSaved(); } catch {}
+    try {
+      if (tab.cm && !tab.cm.isFallback) {
+        if (typeof runEditorDiagnostics === 'function') runEditorDiagnostics(buffer.path, tab.cm);
+        if (typeof refreshEditorDiffGutter === 'function') refreshEditorDiffGutter(buffer.path, tab.cm);
+      }
+    } catch {}
   } catch { toast('Save failed — your edits are kept', 'error'); }
   finally { if (!buffer.saving) setBtnBusy(tab.fteSaveBtn, false); }
 }
@@ -1111,6 +1138,12 @@ async function reloadTabFile(tab) {
   markTabDirty(tab);
   flashTabStatus(tab, 'Reloaded');
   if (tab.previewOn) renderTabPreview(tab);
+  try {
+    if (tab.cm && !tab.cm.isFallback) {
+      if (typeof requestSymbolAnalysis === 'function') requestSymbolAnalysis(buffer.path, buffer.content, tab.cm);
+      if (typeof refreshEditorDiffGutter === 'function') refreshEditorDiffGutter(buffer.path, tab.cm);
+    }
+  } catch {}
 }
 
 // Hand the file to the split panel, carrying the buffer and undo history so nothing is

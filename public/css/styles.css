@@ -61,7 +61,7 @@
      its tappable area is at least 44px, via the `.hit` helpers (X-02). */
   /* Height the software keyboard currently covers, published by
      applyViewportState(). Fixed surfaces add this so nothing renders behind
-     the keyboard (M-22). 0 whenever no keyboard is open. */
+     the keyboard. 0 whenever no keyboard is open. */
   --kb-inset: 0px;
   --hit: 44px;
   --hit-sm: 30px;
@@ -79,7 +79,7 @@
   --z-menu: 500;
   --z-modal: 550;
   /* Blocking auth/offline screens must outrank every transient layer above,
-     otherwise an open toast or menu paints over them (S-11). */
+     otherwise an open toast or menu paints over them. */
   --z-blocking: 600;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
@@ -91,15 +91,15 @@
   --font: 'JetBrains Mono', 'SF Mono', 'Fira Code', 'Cascadia Code', Consolas, monospace;
   --font-ui: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   /* Consumed but never declared, so `var()` fell through to the hard-coded
-     Tokyo-Night blue fallback baked into 5 call sites (S-13). */
+     Tokyo-Night blue fallback baked into 5 call sites. */
   --accent-subtle: color-mix(in srgb, var(--accent) 15%, transparent);
   --accent-bg: color-mix(in srgb, var(--accent) 15%, transparent);
   --radius-full: 999px;
-  /* Type scale (S-01). The stylesheet had 23 distinct font sizes with a 9-10px
+  /* Type scale. The stylesheet had 23 distinct font sizes with a 9-10px
      cluster of ~58 declarations; anything at or below 9px was the least legible
      text in the app. These are the only sizes components should use. */
   /* Icon sizes. 164 inline SVGs previously spanned 13 different widths, and a
-     1px delta between adjacent buttons reads as misalignment (S-22). */
+     1px delta between adjacent buttons reads as misalignment. */
   --icon-xs: 11px;  /* collapsible section headers */
   --icon-sm: 12px;  /* dense toolbars, list affordances */
   --icon-md: 14px;  /* tab bar, action buttons, key bar */
@@ -117,7 +117,7 @@
 [data-theme="oled"], [data-theme="midnight-oled"] {
   color-scheme: dark;
   --bg: #000000; --bg2: #09090b; --bg3: #141416; --bg4: #1f1f23;
-  --border: #27272a; --fg: #fafafa; --fg2: #a1a1aa; --fg3: #8a8a94; /* 5.38:1 on --bg3, was 3.81 (S-19) */
+  --border: #27272a; --fg: #fafafa; --fg2: #a1a1aa; --fg3: #8a8a94; /* 5.38:1 on --bg3, was 3.81 */
   --accent: #00e5ff; --accent2: #a855f7; --green: #00e676;
   --red: #ff3366; --yellow: #ffb300; --cyan: #00e5ff;
   --shadow-color: rgba(0, 0, 0, 0.95);
@@ -156,7 +156,7 @@
 [data-theme="catppuccin-latte"] {
   color-scheme: light;
   --bg: #eff1f5; --bg2: #e6e9ef; --bg3: #dce0e8; --bg4: #ccd0da;
-  --border: #bcc0cc; --fg: #4c4f69; --fg2: #5c5f77; --fg3: #5a5e70; /* 4.85:1 on --bg3, was 3.73 (S-19) */
+  --border: #bcc0cc; --fg: #4c4f69; --fg2: #5c5f77; --fg3: #5a5e70; /* 4.85:1 on --bg3, was 3.73 */
   --accent: #1e66f5; --accent2: #8839ef; --green: #40a02b;
   --red: #d20f39; --yellow: #df8e1d; --cyan: #179299;
   --amber: #8a4f00; /* 4.96:1 on --bg3 — Latte's yellow only reaches 1.98:1 */
@@ -165,7 +165,7 @@
 [data-theme="nord-light"] {
   color-scheme: light;
   --bg: #f8fafc; --bg2: #f1f5f9; --bg3: #e2e8f0; --bg4: #cbd5e1;
-  --border: #cbd5e1; --fg: #0f172a; --fg2: #334155; --fg3: #47556b; /* lifts 10px sidebar metadata over 4.5:1 (S-19) */
+  --border: #cbd5e1; --fg: #0f172a; --fg2: #334155; --fg3: #47556b; /* lifts 10px sidebar metadata over 4.5:1 */
   --accent: #0284c7; --accent2: #6366f1; --green: #16a34a;
   --red: #dc2626; --yellow: #d97706; --cyan: #0891b2;
   --amber: #94570a; /* 4.70:1 on --bg3 — Nord Light's yellow only reaches 2.58:1 */
@@ -182,7 +182,7 @@
 [data-theme="gruvbox"] {
   color-scheme: dark;
   --bg: #282828; --bg2: #1d2021; --bg3: #32302f; --bg4: #3c3836;
-  --border: #504945; --fg: #ebdbb2; --fg2: #a89a85; --fg3: #a89a85; /* 4.77:1 on --bg3, was 4.15 (S-19) */
+  --border: #504945; --fg: #ebdbb2; --fg2: #a89a85; --fg3: #a89a85; /* 4.77:1 on --bg3, was 4.15 */
   --accent: #83a598; --accent2: #d3869b; --green: #b8bb26;
   --red: #fb4934; --yellow: #fabd2f; --cyan: #8ec07c;
   --shadow-color: rgba(0,0,0,0.6);
@@ -482,7 +482,7 @@ svg { display: block; }
 .lp-vitals-item { display: inline-flex; align-items: center; gap: 5px; color: var(--fg2); }
 .lp-vitals-item strong { color: var(--fg3); font-weight: 500; text-transform: uppercase; font-size: var(--fs-micro); letter-spacing: 0.5px; }
 .lp-vitals-sep { color: var(--border); font-size: var(--fs-meta); }
-/* "connected" is a steady state, not news: no glow and no blink (S-03). */
+/* "connected" is a steady state, not news: no glow and no blink. */
 .lp-pulse .lp-dot { width: 6.5px; height: 6.5px; border-radius: 50%; background: var(--green); flex-shrink: 0; }
 @keyframes lpBlink { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 #lp-spark { width: 110px; height: 22px; margin-top: 8px; opacity: 0.9; }
@@ -562,7 +562,7 @@ svg { display: block; }
 #editor-view.open { display: flex; }
 /* Sits below --z-drawer (25) on purpose: Settings/Notifications open over a
    fullscreen editor, so the drawer must stay visible and focusable rather
-   than being trapped behind it (D-08). */
+   than being trapped behind it. */
 #editor-view.fullscreen { position: absolute; inset: 0; z-index: var(--z-editor-fs); width: 100%; height: 100%; background: var(--bg); border: none; }
 #editor-view.fullscreen #editor-header { border-bottom: 1px solid var(--border); background: var(--bg2); }
 #editor-view.fullscreen #editor-area { flex: 1; min-height: 0; }
@@ -690,7 +690,7 @@ body.editor-docked #editor-resize-handle { display: none; }
   flex-shrink: 0;
   position: relative;
   /* Above the fullscreen editor, which is position:absolute; inset:0 and
-     would otherwise cover the handle that resizes it (D-08). Still below
+     would otherwise cover the handle that resizes it. Still below
      --z-drawer so the Settings/Notifications drawers stay on top. */
   z-index: calc(var(--z-editor-fs) + 1);
   background: color-mix(in srgb, var(--border) 80%, transparent);
@@ -729,7 +729,7 @@ body.editor-docked #editor-resize-handle { display: none; }
    ═══════════════════════════════════════════════════════ */
 /* These drawers already inert the workspace and trap focus, so they read as
    modal — but on desktop they had no shadow and no scrim, making the drawer
-   look like a static third column while clicks silently did nothing (D-15). */
+   look like a static third column while clicks silently did nothing. */
 #settings-panel {
   position: absolute; right: 0; top: 0; bottom: 0;
   width: min(420px, 100vw); overflow: hidden;
@@ -753,7 +753,7 @@ body.editor-docked #editor-resize-handle { display: none; }
 /* Count badges: one component. Previously four separate implementations — two
    byte-identical rules, one with an inline style and no rule at all (which
    made the security count shift as digits changed), and one with a border
-   (S-23). */
+   */
 .count-badge {
   position: absolute;
   top: 2px; right: 0;
@@ -786,7 +786,7 @@ body.editor-docked #editor-resize-handle { display: none; }
 #notif-btn.has-unread #notif-count { display: block; }
 /* These drawers already inert the workspace and trap focus, so they read as
    modal — but on desktop they had no shadow and no scrim, making the drawer
-   look like a static third column while clicks silently did nothing (D-15). */
+   look like a static third column while clicks silently did nothing. */
 #notif-panel {
   position: absolute; right: 0; top: 0; bottom: 0;
   width: var(--settings-w); overflow: hidden;
@@ -968,7 +968,7 @@ body.editor-docked #editor-resize-handle { display: none; }
   width: var(--icon-lg);
   height: var(--icon-lg);
   color: var(--accent);
-  filter: none; /* ambient glow removed (S-03) */
+  filter: none; /* ambient glow removed */
 }
 .header-palette-btn {
   display: inline-flex;
@@ -976,7 +976,7 @@ body.editor-docked #editor-resize-handle { display: none; }
   gap: 7px;
   padding: 4px 10px;
   /* Fixed height + no wrap: the label contained a space, so it could break to a
-     second line and overhang the 38px header (D-13). */
+     second line and overhang the 38px header. */
   height: 24px;
   white-space: nowrap;
   flex-shrink: 1;
@@ -1228,7 +1228,7 @@ body.datasaver #transfers-btn.has-active .tx-up, body.datasaver #transfers-btn.h
   line-height: 1.2;
   /* Without a min-width, `overflow:hidden` resolves min-width:auto to 0 and
      this absorbed every pixel of shrinkage — the host identity disappeared
-     near 1024px with no ellipsis (D-13). */
+     near 1024px with no ellipsis. */
   flex-shrink: 1;
   cursor: pointer;
   transition: all var(--transition-fast) var(--ease-spring);
@@ -1259,7 +1259,7 @@ body.datasaver #transfers-btn.has-active .tx-up, body.datasaver #transfers-btn.h
 }
 /* Visible on desktop/tablet: #more-menu is the only opener for Keyboard
    Shortcuts and Listening Ports, so hiding this made both features
-   unreachable above the mobile breakpoint (D-09). It is also the overflow
+   unreachable above the mobile breakpoint. It is also the overflow
    home the header needs as widths tighten. */
 #more-btn { display: inline-flex; }
 #more-menu {
@@ -1283,11 +1283,11 @@ body.datasaver #transfers-btn.has-active .tx-up, body.datasaver #transfers-btn.h
 }
 .mm-item { display: flex; align-items: center; gap: 9px; padding: 9px 10px; font-size: var(--fs-ui); font-family: var(--font-ui); border-radius: var(--radius-sm); color: var(--fg); text-align: left; width: 100%; cursor: pointer; }
 /* `outline:none` left the only focus cue as a bg4-on-bg2 swap, which measures
-   1.21-1.48:1 in every theme — far under the 3:1 of WCAG 2.4.11 (S-09). */
+   1.21-1.48:1 in every theme — far under the 3:1 of WCAG 2.4.11. */
 .mm-item:hover { background: var(--bg4); color: var(--fg); }
 .mm-item:focus-visible { background: var(--bg4); color: var(--fg); outline: 2px solid var(--accent); outline-offset: -2px; }
 /* Toggleable More-menu items (Tiles Mode, Command Library) carry their state
-   here now that their header buttons are gone (D-01). */
+   here now that their header buttons are gone. */
 .mm-item.active,
 .mm-item[aria-pressed="true"],
 .mm-item[aria-expanded="true"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
@@ -1317,7 +1317,7 @@ body.datasaver #transfers-btn.has-active .tx-up, body.datasaver #transfers-btn.h
 .tab:hover { background: var(--bg3); color: var(--fg); }
 .tab:hover .tab-title { color: var(--fg); }
 /* One unmistakable active marker: the inset accent stripe. The outer glow
-   made the tab brighter than the terminal content it was meant to frame (S-03). */
+   made the tab brighter than the terminal content it was meant to frame. */
 .tab.active { background: var(--bg); color: var(--accent); border-color: var(--border); border-bottom: none; box-shadow: inset 0 2px 0 var(--accent); }
 .tab.active .tab-title, .tab.preview-tab.active .tab-title, .tab.file-tab.active .tab-title { color: var(--fg); }
 .tab-close { width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; border-radius: 4px; color: var(--fg2); opacity: 0; flex-shrink: 0; transition: opacity var(--transition-fast), background var(--transition-fast), color var(--transition-fast), transform var(--transition-fast); }
@@ -1327,7 +1327,7 @@ body.datasaver #transfers-btn.has-active .tx-up, body.datasaver #transfers-btn.h
 /* ── Tab color tags ─────────────────────────────────────────────── */
 .tab::before { content: ''; display: none; width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
 /* Static colour dots: the fill already reads at 7px, so the per-dot halo was
-   pure noise in a row of tabs (S-03). */
+   pure noise in a row of tabs. */
 .tab-color-blue::before { display: block; background: #7aa2f7; }
 .tab-color-green::before { display: block; background: #9ece6a; }
 .tab-color-amber::before { display: block; background: #e5a50a; }
@@ -1345,7 +1345,7 @@ body.datasaver #transfers-btn.has-active .tx-up, body.datasaver #transfers-btn.h
 /* The bell is already carried by the ::after dot, so the border must not
    compete with the active treatment. `.tab.has-bell` previously set
    border-color at equal specificity *after* `.tab.active`, which deterministically
-   overrode the active border on the focused tab (D-06). */
+   overrode the active border on the focused tab. */
 .tab.has-bell::after { background: var(--amber); box-shadow: 0 0 8px var(--amber); animation: tabPulse 0.9s ease-in-out infinite; }
 .tab.is-exited { opacity: 0.62; }
 .tab.is-exited::after { background: var(--red); }
@@ -1437,7 +1437,7 @@ body.datasaver #transfers-btn.has-active .tx-up, body.datasaver #transfers-btn.h
 .tab-color-swatch[data-swatch="cyan"] { background: #7dcfff; border-color: #7dcfff; }
 /* Create actions are siblings of #tab-scroll, not children: `position:sticky`
    inside the scroller made the `+` jump from the left edge to a pinned right
-   slot once the strip overflowed, dimmed by the scroll fade mask (D-14). */
+   slot once the strip overflowed, dimmed by the scroll fade mask. */
 #new-tab-btn { width: 32px; height: 32px; min-width: 32px; min-height: 32px; display: flex; align-items: center; justify-content: center; border-radius: var(--radius); color: var(--fg); flex-shrink: 0; align-self: center; background: var(--bg3); border: 1px solid var(--border); margin-left: 2px; }
 #new-tab-btn:hover { background: var(--bg4); color: var(--fg); }
 #new-preview-btn, #ssh-toggle {
@@ -1491,7 +1491,7 @@ body.datasaver #transfers-btn.has-active .tx-up, body.datasaver #transfers-btn.h
 /* min-height:0 was the only `flex:1` child of #sidebar, so with the git panel
    and bookmarks expanded on a short window it collapsed to zero — no files, no
    scrollbar, no message. Bookmarks and the git panel have flex-shrink:0 and
-   refuse to give way first (D-11). */
+   refuse to give way first. */
 #file-list-wrap { flex: 1 1 0; overflow-y: auto; overflow-x: hidden; min-height: 96px; touch-action: pan-y; -webkit-overflow-scrolling: touch; position: relative; padding: 4px 0 8px; scrollbar-width: thin; scrollbar-color: var(--fg3) var(--bg2); }
 #ptr-indicator { position: absolute; top: -40px; left: 0; right: 0; height: 36px; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: var(--fs-meta); color: var(--fg2); opacity: 0; pointer-events: none; }
 #ptr-indicator .ptr-arrow { display: inline-flex; }
@@ -1684,7 +1684,7 @@ body.datasaver #transfers-btn.has-active .tx-up, body.datasaver #transfers-btn.h
 }
 
 /* Focus visible */
-/* Baseline so a newly added control cannot ship with no focus ring (S-08).
+/* Baseline so a newly added control cannot ship with no focus ring.
    Kept low specificity; the list below wins where it matters. */
 :where(button, [role="switch"], [role="tab"], a[href], input, select, textarea):focus-visible {
   outline: 2px solid var(--accent);
@@ -1705,7 +1705,7 @@ body.datasaver #transfers-btn.has-active .tx-up, body.datasaver #transfers-btn.h
 #home-btn:focus-visible,
 #pin-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* These 13 were interactive but had no ring at all — every settings switch
-   (13 role="switch" divs), the tab close button, and the row/panel actions (S-08). */
+   (13 role="switch" divs), the tab close button, and the row/panel actions. */
 .tab-close:focus-visible,
 .toggle:focus-visible,
 .mnav-btn:focus-visible,
@@ -1751,7 +1751,7 @@ body.datasaver #transfers-btn.has-active .tx-up, body.datasaver #transfers-btn.h
 .overlay { display: none; position: fixed; inset: 0; background: transparent; z-index: var(--z-overlay); justify-content: center; align-items: center; backdrop-filter: none; -webkit-backdrop-filter: none; }
 @media (prefers-reduced-transparency: reduce) {
   /* Only .overlay was covered, leaving 16 blur surfaces live — three of them
-     blur(28px) saturate(190%) across the whole mobile chrome (S-14). */
+     blur(28px) saturate(190%) across the whole mobile chrome. */
   .overlay,
   #mobile-keys, #mkey-ctrl-row, #mkey-sel-row,
   .notif-panel-header, .settings-panel-header, .drawer-backdrop,
@@ -1853,7 +1853,7 @@ kbd { display: inline-block; padding: 1px 6px; font-family: var(--font); font-si
    ═══════════════════════════════════════════════════════ */
 /* Toolbar contract: at the default 300px panel the controls need ~350px, and
    #editor-view clips overflow, which used to hide the Save button entirely
-   (D-07). Overflow stays scrollable so nothing becomes unreachable, and the
+   Overflow stays scrollable so nothing becomes unreachable, and the
    compact rules below drop the optional toggles before Save is at risk. */
 #editor-header { display: flex; align-items: center; gap: 8px; padding: 0 12px; height: var(--header-h); border-bottom: 1px solid var(--border); flex-shrink: 0; background: var(--bg2); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -ms-overflow-style: none; }
 #editor-header::-webkit-scrollbar { display: none; height: 0; }
@@ -2282,7 +2282,7 @@ kbd { display: inline-block; padding: 1px 6px; font-family: var(--font); font-si
 /* ── Git mini-panel ── */
 /* The row needed ~273px and #sidebar clips overflow, so branch status and
    change count vanished at the 200px tablet width. Wrapping plus a shrinkable
-   select keeps them visible (D-12). */
+   select keeps them visible. */
 #git-header {
   display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-height: 32px;
   padding: 6px 12px; font-size: var(--fs-ui); font-weight: 500; color: var(--fg2);
@@ -2292,7 +2292,7 @@ kbd { display: inline-block; padding: 1px 6px; font-family: var(--font); font-si
 #git-sync { color: var(--accent); white-space: nowrap; font-weight: 700; }
 #git-panel { max-height: 0; overflow: hidden; transition: max-height var(--transition-normal); flex-shrink: 0; }
 /* Viewport-relative cap so the panel can't starve the file list on a short
-   window (D-11). */
+   window. */
 #git-panel.open { max-height: min(320px, 40vh); overflow-y: auto; }
 .git-group-label { font-size: var(--fs-micro); color: var(--fg2); text-transform: uppercase; letter-spacing: 0.3px; padding: 4px 8px 1px; }
 .git-file { display: flex; align-items: center; gap: 4px; padding: 1px 6px 1px 10px; font-size: var(--fs-meta); font-family: var(--font); }
@@ -2807,7 +2807,7 @@ kbd { display: inline-block; padding: 1px 6px; font-family: var(--font); font-si
 }
 
 /* Below --z-overlay so an open modal/drawer covers the bar instead of the bar
-   floating on top of it (M-18). */
+   floating on top of it. */
 #mobile-keys.keyboard-docked {
   position: fixed !important; left: 0; right: 0;
   z-index: calc(var(--z-overlay) - 1) !important;
@@ -2837,7 +2837,7 @@ kbd { display: inline-block; padding: 1px 6px; font-family: var(--font); font-si
 
 /* In-Terminal Quick Search Bar (Termius-grade) */
 /* Anchored to #content, which starts at the tab bar — at top:8px the pill
-   overlapped the tab chrome. Offset past the tab strip instead (D-16). */
+   overlapped the tab chrome. Offset past the tab strip instead. */
 .term-search-bar {
   position: absolute;
   top: calc(var(--tab-h) + 8px);
@@ -2887,7 +2887,7 @@ kbd { display: inline-block; padding: 1px 6px; font-family: var(--font); font-si
 /* Pinch-to-zoom Font HUD */
 /* 50%/50% of #content centres on the content box, not the terminal area, so
    the HUD read ~19px low. position:fixed + inset:0 makes 50% mean viewport
-   centre; it is already pointer-events:none so it can't intercept touches (D-16). */
+   centre; it is already pointer-events:none so it can't intercept touches. */
 .term-zoom-hud {
   position: fixed;
   inset: 0;
@@ -2929,10 +2929,10 @@ kbd { display: inline-block; padding: 1px 6px; font-family: var(--font); font-si
   /* Scoped to :root so the document-level consumers of --mobilekey-h
      (toasts, the reconnect banner) see the mobile value. It used to be
      declared inside the key-row rule block, where only those three rows
-     inherited it and everything else kept the 46px root default (S-15). */
+     inherited it and everything else kept the 46px root default. */
   :root { --mobilekey-h: 36px; }
-  /* M-01: chrome height is charged directly against the terminal. The header
-     carries fewer controls now (D-01/M-05), so it can be 40px instead of 44px
+  /* Chrome height is charged directly against the terminal. The header
+     carries fewer controls now, so it can be 40px instead of 44px
      with nothing lost. The bottom nav uses a compact 44px control row. */
   #header {
     height: calc(40px + env(safe-area-inset-top, 0px));
@@ -2945,7 +2945,7 @@ kbd { display: inline-block; padding: 1px 6px; font-family: var(--font); font-si
   }
   #sidebar-toggle, #cmd-lib-toggle, #system-stats-btn, #tilesBtn, #more-btn { display: none !important; }
   /* Only Find-in-terminal stays in the mobile header; Snippets and Sessions
-     moved to the More sheet to make room for host identity (M-05). */
+     moved to the More sheet to make room for host identity. */
   #mobile-search-btn, .mobile-only-btn { display: inline-flex !important; }
   #header .icon-btn, #header .keep-awake { width: 40px; height: 40px; min-width: 40px; min-height: 40px; border-radius: 8px; }
   #conn-status {
@@ -3036,7 +3036,7 @@ kbd { display: inline-block; padding: 1px 6px; font-family: var(--font); font-si
   }
   /* Compact visual box, full-size hit area: the visible cross stays 18px so the
      desktop-aligned tab chrome is preserved, but tapping it is now reliable
-     (M-03). */
+     */
   .tab .tab-close {
     width: 18px;
     height: 18px;
@@ -3111,14 +3111,13 @@ kbd { display: inline-block; padding: 1px 6px; font-family: var(--font); font-si
   }
   /* Inherit stroke-width:2 from the SVG attributes like every other control.
      The 1.9 override made the bottom bar read as a different icon family
-     from the header (S-22). */
+     from the header. */
   .mnav-btn svg {
     width: 20px;
     height: 20px;
   }
-  /* M-01: the raised FAB overlapped the terminal by 10px and carried a gradient
-     plus a coloured glow, making it the most prominent thing on a terminal
-     screen (M-07). It now sits flush in the bar with a flat accent fill. */
+  /* The raised FAB sits flush in the bar with a flat accent fill rather
+     than overlapping the terminal. */
   .mnav-btn.mnav-fab {
     position: relative;
     top: 0;
@@ -3153,7 +3152,7 @@ kbd { display: inline-block; padding: 1px 6px; font-family: var(--font); font-si
   /* Termius-Grade Tactile Mobile Key Bar
      The optional Ctrl/Selection rows stay hidden here: the base rule hides
      them, and this block used to re-add `display:flex` for all three, so an
-     unused row appeared above the terminal (M-02). Visibility is driven
+     unused row appeared above the terminal. Visibility is driven
      from JS state, never from this layout block. */
   #mobile-keys, #mkey-ctrl-row, #mkey-sel-row {
     height: var(--mobilekey-h);
@@ -3173,7 +3172,7 @@ kbd { display: inline-block; padding: 1px 6px; font-family: var(--font); font-si
   }
   #mobile-keys { display: flex; }
   /* An open Ctrl row docks with the main bar instead of being nudged upward
-     by a relative offset, which painted it over the terminal (M-13). */
+     by a relative offset, which painted it over the terminal. */
   #mkey-ctrl-row.keyboard-docked {
     position: fixed !important; left: 0; right: 0;
     z-index: calc(var(--z-overlay) - 2) !important;
@@ -3337,7 +3336,7 @@ kbd { display: inline-block; padding: 1px 6px; font-family: var(--font); font-si
   /* Mobile More Menu as bottom sheet */
   /* Bottom sheets share one geometry. The !important is load-bearing: JS writes
      inline `top`/`left` when positioning these menus, and only !important beats
-     an inline style (S-04). Consolidated here so the three sheets cannot drift.
+     an inline style. Consolidated here so the three sheets cannot drift.
      The keys bar is 44px and the nav 50px, hence the 58px offset. */
   #more-menu, #tab-list-menu, #ctx-menu, #term-ctx-menu, #tab-ctx-menu {
     position: fixed !important;
@@ -3600,7 +3599,7 @@ kbd { display: inline-block; padding: 1px 6px; font-family: var(--font); font-si
 @media (max-width: 768px) and (orientation: landscape) {
   #sidebar { width: 50vw; max-width: 320px; top: 0; }
   /* min-height must follow height, or the 44px floor silently cancelled this
-     whole rule and the promised saving never happened (M-09). */
+     whole rule and the promised saving never happened. */
    #header { height: 32px; min-height: calc(32px + env(safe-area-inset-top, 0px)); }
    /* Keep the compact control row and its border consistent in landscape. */
    #mobile-nav-bar { height: calc(45px + env(safe-area-inset-bottom, 0px)); }
@@ -3631,7 +3630,7 @@ kbd { display: inline-block; padding: 1px 6px; font-family: var(--font); font-si
   .txUp, .txDown, .txPktUp, .txPktDown, .txSlide, .txStripes, .sysHotBlink,
   .skShimmer, .fileListProgress, .hdrSpin, .reconnectSpin { animation: none !important; }
   .scroll-behavior { scroll-behavior: auto !important; }
-  html, #tab-scroll { scroll-behavior: auto !important; } /* S-26 */
+  html, #tab-scroll { scroll-behavior: auto !important; }
   .overlay { backdrop-filter: none !important; }
   #sidebar, #settings-panel, .modal, .settings-section-body, #bookmarks-list,
   #git-panel, .tab, #tab-list-menu, #more-menu { transition-duration: 0ms !important; }
@@ -3849,7 +3848,7 @@ kbd { display: inline-block; padding: 1px 6px; font-family: var(--font); font-si
   padding: 1.5px 6px;
   border-radius: 4px;
   /* Was a hard-coded emerald fill with --accent text, so the fill and the label
-     disagreed in any theme whose accent isn't green. Now one token (S-13). */
+     disagreed in any theme whose accent isn't green. Now one token. */
   background: color-mix(in srgb, var(--green) 15%, transparent);
   color: var(--green);
   font-weight: 600;
@@ -3987,7 +3986,7 @@ kbd { display: inline-block; padding: 1px 6px; font-family: var(--font); font-si
    ═══════════════════════════════════════════════════════
    No support existed at all, so every `background: var(--bg*)` was discarded
    and the state system — which carries most of its meaning in backgrounds —
-   became invisible (S-27). Two strategies: re-express the critical states
+   became invisible. Two strategies: re-express the critical states
    with outline/border, and opt specific progress/indicator surfaces out of
    forced-color-adjust so their fill survives. */
 @media (forced-colors: active) {
@@ -5651,4 +5650,518 @@ body.role-viewer #editor-save-btn {
   }
 }
 
+/* ── CodeMirror 6 + LSP-Lite Editor Enhancements ── */
+.cm-editor.CodeMirror {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font);
+  font-size: var(--fs-lead);
+  line-height: 1.6;
+}
+.cm-editor .cm-scroller {
+  flex: 1 1 auto;
+  overflow: auto;
+  font-family: var(--font);
+}
+.cm-editor .cm-gutters {
+  background: var(--bg2);
+  color: var(--fg2);
+  border-right: 1px solid var(--border);
+}
+.cm-diff-gutter {
+  width: 5px;
+  min-width: 5px;
+}
+.cm-diff-add {
+  display: block;
+  width: 3px;
+  height: 100%;
+  margin: 0 1px;
+  background: var(--green);
+  border-radius: 1px;
+}
+.cm-diff-del {
+  display: block;
+  width: 3px;
+  height: 100%;
+  margin: 0 1px;
+  background: var(--red);
+  border-radius: 1px;
+}
+@keyframes wt-line-flash {
+  0% { background: color-mix(in srgb, var(--accent) 32%, transparent); }
+  100% { background: transparent; }
+}
+.cm-flash-line {
+  animation: wt-line-flash 1.4s ease-out forwards;
+}
+
+.editor-scope-crumb {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--fg2);
+  font-family: var(--font);
+  font-size: 11px;
+  padding: 2px 7px;
+  max-width: 190px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  flex-shrink: 1;
+}
+.editor-scope-crumb:hover {
+  color: var(--fg);
+  border-color: var(--accent);
+}
+.editor-diag-badge {
+  background: color-mix(in srgb, var(--yellow) 16%, var(--bg2));
+  border: 1px solid color-mix(in srgb, var(--yellow) 45%, var(--border));
+  color: var(--yellow);
+  font-family: var(--font);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.editor-diag-badge.has-err {
+  background: color-mix(in srgb, var(--red) 16%, var(--bg2));
+  border-color: color-mix(in srgb, var(--red) 45%, var(--border));
+  color: var(--red);
+}
+.symbol-outline-list {
+  max-height: 360px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg2);
+  margin: 8px 0 12px;
+}
+.symbol-outline-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  color: var(--fg);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.symbol-outline-item:last-child { border-bottom: none; }
+.symbol-outline-item:hover,
+.symbol-outline-item:focus-visible {
+  background: var(--bg3);
+  outline: none;
+}
+.sym-kind {
+  font-family: var(--font);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+  min-width: 48px;
+  text-transform: lowercase;
+}
+.sym-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font);
+}
+.sym-line {
+  font-family: var(--font);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: var(--fg3);
+}
+.symbol-outline-empty {
+  padding: 20px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--fg2);
+}
+
+/* ── Compose Stacks & Scheduled Jobs ── */
+.svc-stack-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg2);
+  margin-bottom: 10px;
+  overflow: hidden;
+}
+.svc-stack-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  background: var(--bg3);
+  border-bottom: 1px solid var(--border);
+}
+.svc-stack-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.svc-stack-members {
+  display: flex;
+  flex-direction: column;
+}
+.svc-stack-members .svc-row {
+  border-radius: 0;
+  border-left: none;
+  border-right: none;
+  border-top: none;
+  margin-bottom: 0;
+}
+.svc-stack-members .svc-row:last-child {
+  border-bottom: none;
+}
+.svc-badge.stack {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+.svc-group-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--fg3);
+  margin: 10px 0 6px;
+}
+
+/* ── Historical Telemetry & Resource Alerts ── */
+.sys-hist-meta {
+  font-size: 11px;
+  color: var(--fg3);
+  margin-top: 2px;
+}
+.sys-range-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.sys-range-btn.active {
+  background: var(--accent);
+  color: var(--bg);
+  border-color: var(--accent);
+}
+.sys-hist-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.sys-hist-card {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sys-hist-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+.sys-hist-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.sys-hist-cur {
+  font-family: var(--font);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+}
+.sys-hist-svg {
+  width: 100%;
+  height: 48px;
+  display: block;
+}
+.sys-hist-sub {
+  font-family: var(--font);
+  font-size: 10px;
+  color: var(--fg3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sys-alerts-rules {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.sys-alert-rule {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg2);
+  font-size: 12px;
+}
+.sys-alert-enable {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+  color: var(--fg);
+}
+.sys-alert-inputs {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--fg2);
+}
+.sys-alert-inputs input {
+  width: 66px;
+  height: 26px;
+  padding: 2px 6px;
+  font-family: var(--font);
+  font-size: 11px;
+}
+.sys-alerts-active {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sys-alert-event {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--red) 10%, var(--bg2));
+  border: 1px solid color-mix(in srgb, var(--red) 35%, var(--border));
+  font-size: 12px;
+}
+.sys-alert-msg { flex: 1; color: var(--fg); }
+.sys-alert-time { font-family: var(--font); font-size: 11px; color: var(--fg3); }
+.sys-alert-none { font-size: 11px; color: var(--fg3); padding: 4px 2px; }
+@media (max-width: 720px) {
+  .sys-hist-grid { grid-template-columns: 1fr; }
+}
+
+/* ── Workspace Presets Modal ── */
+.ws-preset-form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.ws-preset-form input {
+  flex: 1;
+  min-width: 0;
+}
+.ws-presets-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 340px;
+  overflow-y: auto;
+  margin-top: 8px;
+}
+.ws-preset-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg2);
+}
+.ws-preset-main { min-width: 0; flex: 1; }
+.ws-preset-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ws-preset-meta {
+  font-size: 11px;
+  color: var(--fg3);
+  margin-top: 2px;
+}
+.ws-preset-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* ── v2.5 Gap Closures ── */
+.lic-grace-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 12px;
+  font-size: 12px;
+  background: color-mix(in srgb, var(--amber, #e5a50a) 18%, var(--bg2));
+  border-bottom: 1px solid color-mix(in srgb, var(--amber, #e5a50a) 45%, var(--border));
+  color: var(--fg);
+  flex-shrink: 0;
+}
+.lic-grace-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+
+.lp-spark-wrap { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.lp-spark-ranges { display: flex; gap: 4px; }
+.lp-spark-range {
+  font-size: 10px;
+  font-family: var(--font);
+  padding: 2px 7px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--bg2);
+  color: var(--fg3);
+  cursor: pointer;
+}
+.lp-spark-range.active { background: var(--accent); color: var(--bg); border-color: var(--accent); font-weight: 600; }
+
+.lp-checklist { width: 100%; max-width: 720px; margin-top: 12px; text-align: left; }
+.lp-checklist-meta { font-size: 11px; font-weight: 400; color: var(--fg3); margin-left: 6px; }
+.lp-checklist-items { display: flex; flex-direction: column; gap: 6px; }
+.lp-check-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--fg2); }
+.lp-check-row.done { color: var(--fg3); }
+.lp-check-mark { width: 16px; text-align: center; font-weight: 700; color: var(--fg3); }
+.lp-check-row.done .lp-check-mark { color: var(--green); }
+.lp-check-label { flex: 1; min-width: 0; }
+.lp-check-done { font-size: 11px; color: var(--green); }
+
+.editor-sibling-dirty {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--amber, #e5a50a) 20%, transparent);
+  color: var(--amber, #e5a50a);
+  white-space: nowrap;
+}
+.editor-diag-drawer {
+  display: flex;
+  flex-direction: column;
+  max-height: 150px;
+  overflow-y: auto;
+  background: var(--bg2);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+.diag-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--border);
+  font-weight: 600;
+  font-size: 11px;
+  color: var(--fg2);
+}
+.diag-drawer-list { display: flex; flex-direction: column; }
+.diag-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  padding: 5px 10px;
+  border: none;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
+  background: transparent;
+  color: var(--fg);
+  cursor: pointer;
+  font-size: 12px;
+}
+.diag-row:hover { background: var(--bg3); }
+.diag-sev { font-family: var(--font); font-size: 10px; font-weight: 700; padding: 1px 4px; border-radius: 3px; }
+.diag-row.err .diag-sev { background: color-mix(in srgb, var(--red) 20%, transparent); color: var(--red); }
+.diag-row.warn .diag-sev { background: color-mix(in srgb, var(--amber, #e5a50a) 20%, transparent); color: var(--amber, #e5a50a); }
+.diag-msg { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.diag-loc { font-family: var(--font); font-size: 11px; color: var(--fg3); }
+
+.lic-matrix-wrap { overflow-x: auto; margin: 10px 0; }
+.lic-matrix { width: 100%; border-collapse: collapse; font-size: 11px; }
+.lic-matrix th, .lic-matrix td {
+  padding: 5px 7px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+.lic-matrix th { color: var(--fg2); font-weight: 600; background: var(--bg2); }
+.lic-matrix td { color: var(--fg); }
+
+.about-update-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+.svc-logs-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+.svc-logs-toolbar .input { flex: 1; min-width: 140px; }
+.svc-log-chips { display: flex; gap: 4px; }
+.svc-log-chip {
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--bg2);
+  color: var(--fg2);
+  cursor: pointer;
+}
+.svc-log-chip.active { background: var(--accent); color: var(--bg); border-color: var(--accent); font-weight: 600; }
+.svc-logs-count { font-family: var(--font); font-size: 11px; color: var(--fg3); }
+.svc-log-line.is-err { color: var(--red); }
+.svc-log-line.is-warn { color: var(--amber, #e5a50a); }
+
+.host-batch-runner {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.host-batch-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 12px; }
+.host-batch-form { display: flex; gap: 8px; }
+.host-batch-form input { flex: 1; min-width: 0; }
+.host-batch-results { display: flex; flex-direction: column; gap: 6px; max-height: 200px; overflow-y: auto; }
+.host-batch-row { padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg2); }
+.host-batch-out {
+  margin: 4px 0 0;
+  font-family: var(--font);
+  font-size: 11px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--fg2);
+  max-height: 120px;
+  overflow-y: auto;
+}
 

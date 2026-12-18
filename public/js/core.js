@@ -105,35 +105,16 @@ function loadScript(src) {
 
 let _codeMirrorPromise;
 async function ensureCodeMirrorLoaded() {
+  if (typeof WebTunCM6 !== 'undefined' || typeof CodeMirror !== 'undefined') return true;
   if (_codeMirrorPromise) return _codeMirrorPromise;
   _codeMirrorPromise = (async () => {
-    const assets = document.getElementById('codemirror-assets')?.content;
-    if (!assets) return typeof CodeMirror !== 'undefined';
-    const css = assets.querySelector('link');
-    if (css && !document.querySelector('link[data-codemirror]')) {
-      const link = css.cloneNode(true);
-      link.dataset.codemirror = 'true';
-      await new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error('Timed out loading CodeMirror styles')), 5000);
-        link.onload = () => { clearTimeout(timer); resolve(); };
-        link.onerror = () => { clearTimeout(timer); reject(new Error('Failed to load CodeMirror styles')); };
-        document.head.appendChild(link);
-      });
+    try {
+      await loadScript('/vendor/cm6.bundle.js');
+    } catch (e) {
+      console.warn('CodeMirror 6 bundle failed to load:', e);
     }
-    for (const asset of assets.querySelectorAll('script')) {
-      if (document.querySelector(`script[src="${asset.src}"]`)) continue;
-      await new Promise((resolve, reject) => {
-        const script = document.createElement('script');
-        script.src = asset.src;
-        script.integrity = asset.integrity;
-        script.crossOrigin = asset.crossOrigin;
-        script.onload = resolve;
-        script.onerror = () => reject(new Error('Failed to load ' + asset.src));
-        document.head.appendChild(script);
-      });
-    }
-    return typeof CodeMirror !== 'undefined';
-  })().catch(e => { console.warn('CodeMirror failed to load:', e); return false; });
+    return typeof WebTunCM6 !== 'undefined' || typeof CodeMirror !== 'undefined';
+  })();
   return _codeMirrorPromise;
 }
 
@@ -519,6 +500,8 @@ async function signOut() {
   if (t && t !== 'open' && /^[0-9a-f]{64}$/.test(t)) {
     try { await fetch(`/api/auth/sessions/${t}`, { method: 'DELETE', headers: { 'x-pin-token': t } }); } catch {}
   }
+  try { if (typeof window._clearHostSessionTokens === 'function') window._clearHostSessionTokens(); } catch {}
+  try { if (window.wtSync && typeof window.wtSync.broadcastSessionRevoked === 'function') window.wtSync.broadcastSessionRevoked(); } catch {}
   try { document.getElementById('pin-input').value = ''; } catch {}
   window._appUnlocked = false;
   showPinScreen();
@@ -612,7 +595,7 @@ async function unlockApp(sessionMeta) {
     }
   } catch {}
 
-  // Apply session role / user metadata (F-06 RBAC UI affordances); reuse already-fetched
+  // Apply session role / user metadata; reuse already-fetched
   // /api/auth/me response when present to avoid duplicate startup auth requests.
   try {
     const me = (sessionMeta && typeof sessionMeta === 'object')
@@ -634,6 +617,7 @@ async function unlockApp(sessionMeta) {
   if (license && !license.error) {
     window.licensePlan = license.plan || 'free';
     window.licenseEnforce = !!license.enforce;
+    try { if (typeof updateLicenseGraceBanner === 'function') updateLicenseGraceBanner(license); } catch {}
   } else {
     delete window.licensePlan;
     delete window.licenseEnforce;
@@ -675,7 +659,7 @@ async function unlockApp(sessionMeta) {
   setupMobileKeys();
   // Keyboard/viewport handling is armed here rather than from a WebSocket
   // onopen: it must work before the first socket opens and must survive a
-  // bfcache round-trip, neither of which a reconnect re-arms (M-17).
+  // bfcache round-trip, neither of which a reconnect re-arms.
   try { setupVisualViewport(); } catch(e) { console.warn('setupVisualViewport failed:', e); }
 
   // ── One-time wiring ────────────────────────────────────────────────────
@@ -715,7 +699,7 @@ async function unlockApp(sessionMeta) {
     window.addEventListener('resize', applySidebarWidthToViewport);
     window._cleanups.push(() => window.removeEventListener('resize', updateSidebarNarrowClass));
     window._cleanups.push(() => window.removeEventListener('resize', applySidebarWidthToViewport));
-    // Hand an inline/dragged width back to CSS when the tablet range is left (D-10).
+    // Hand an inline/dragged width back to CSS when the tablet range is left.
     try { applySidebarWidthToViewport(); } catch(e) { console.warn(e); }
     document.getElementById('tab-scroll').setAttribute('role', 'tablist');
     document.getElementById('file-list-wrap').setAttribute('role', 'listbox');

@@ -4,7 +4,14 @@ function hideTermLoading(tab) {
   if (tab && tab.loadingEl) tab.loadingEl.classList.add('hidden');
 }
 function paintEditorDirty() {
-  document.getElementById('editor-view')?.classList.toggle('editor-dirty', !!panelState.buffer?.dirty);
+  const dirty = !!panelState.buffer?.dirty;
+  document.getElementById('editor-view')?.classList.toggle('editor-dirty', dirty);
+  if (panelState?.path && window.wtSync && typeof window.wtSync.broadcastDirtyFile === 'function') {
+    try {
+      window.wtSync.broadcastDirtyFile(panelState.path, dirty);
+      window.wtSync.refreshDirtyPresenceBanner?.();
+    } catch {}
+  }
 }
 function updateEditorDirty() {
   panelState.buffer?.setContent(panelContent());
@@ -384,18 +391,29 @@ async function toggleDesktopNotifPerm() {
   updateDesktopNotifBtn();
 }
 
+let _sharedAudioCtx = null;
+function getSharedAudioContext() {
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return null;
+  if (!_sharedAudioCtx || _sharedAudioCtx.state === 'closed') {
+    try { _sharedAudioCtx = new AudioCtx(); } catch {}
+  }
+  if (_sharedAudioCtx && _sharedAudioCtx.state === 'suspended') {
+    _sharedAudioCtx.resume().catch(() => {});
+  }
+  return _sharedAudioCtx;
+}
+
 function playNotifSound(type) {
   if (!getNotifPref('sound', false)) return;
   try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    if (ctx.state === 'suspended') ctx.resume().catch(() => ctx.close().catch(() => {}));
+    const ctx = getSharedAudioContext();
+    if (!ctx) return;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.connect(gain);
     gain.connect(ctx.destination);
-    osc.onended = () => { osc.disconnect(); gain.disconnect(); ctx.close().catch(() => {}); };
+    osc.onended = () => { try { osc.disconnect(); gain.disconnect(); } catch {} };
 
     if (type === 'error') {
       osc.type = 'sawtooth';
@@ -519,7 +537,7 @@ function toast(msg, type = 'info', opts = {}) {
 
   // No per-toast key-bar margin: #toast-container already lifts clear of the
   // bar, so this stacked a second --mobilekey-h on top and pushed toasts over
-  // both the bar and the bottom nav (M-08).
+  // both the bar and the bottom nav.
   const container = document.getElementById('toast-container');
   if (!container) return el;
   container.appendChild(el);
@@ -534,7 +552,7 @@ function toast(msg, type = 'info', opts = {}) {
 
   // Hover *or keyboard focus* pauses the countdown. Mouse-only pausing failed
   // WCAG 2.2.1: a keyboard user tabbing to Copy/Dismiss could not extend the
-  // message they were reading, and .toast-progress was the only time cue (S-17).
+  // message they were reading, and .toast-progress was the only time cue.
   let startTime = Date.now();
   let remaining = duration;
   let paused = false;
@@ -604,7 +622,7 @@ function updateNotifBadge() {
   const btn = document.getElementById('notif-btn');
   const count = document.getElementById('notif-count');
   const head = document.getElementById('notif-head-count');
-  if (count) count.textContent = notifUnread > 99 ? '99+' : String(notifUnread);
+  if (count) count.textContent = notifUnread > 99 ? '99+' : (notifUnread > 0 ? String(notifUnread) : '');
   if (btn) btn.classList.toggle('has-unread', notifUnread > 0);
   if (head) head.textContent = notifLog.length ? `(${notifLog.length})` : '';
 
@@ -657,15 +675,18 @@ function renderNotifPanel() {
   if (!box) return;
   box.innerHTML = '';
 
-  const clearBtn = document.getElementById('notif-clear-all');
-  if (clearBtn) clearBtn.disabled = !notifLog.length;
-
   // Filter list by type and query
   const filtered = notifLog.filter(n => {
     if (_notifFilterType !== 'all' && n.type !== _notifFilterType) return false;
     if (_notifFilterQuery && !n.msg.toLowerCase().includes(_notifFilterQuery)) return false;
     return true;
   });
+
+  const clearBtn = document.getElementById('notif-clear-all');
+  if (clearBtn) {
+    clearBtn.textContent = (_notifFilterType !== 'all' || _notifFilterQuery) ? 'Clear matching' : 'Clear all';
+    clearBtn.disabled = !filtered.length;
+  }
 
   const empty = document.getElementById('notif-empty');
   if (empty) {
@@ -798,7 +819,13 @@ function setupNotifSwipe() {
     el.style.background = '';
     if (Math.abs(dx) > 90 && Math.abs(dx) > Math.abs(dy) * 1.5) {
       const id = parseInt(el.dataset ? el.dataset.nid : '', 10);
-      if (!isNaN(id)) clearNotifItem(id);
+      if (!isNaN(id)) {
+        el.style.transition = 'transform 0.15s ease, opacity 0.15s ease';
+        el.style.transform = `translateX(${dx > 0 ? 300 : -300}px)`;
+        el.style.opacity = '0';
+        setTimeout(() => clearNotifItem(id), 150);
+        return;
+      }
     }
   };
   box.addEventListener('touchend', endSwipe, { passive: true });
@@ -810,12 +837,13 @@ function toggleNotifPanel() {
   if (!panel) return;
   if (panel.classList.contains('open')) { closeNotifPanel(); return; }
   try { closeSettings(); } catch {}
-  // Closed drawers are inert so their controls stay out of the tab order (S-10).
+  // Closed drawers are inert so their controls stay out of the tab order.
   if (typeof setPanelInert === 'function') setPanelInert('notif-panel', false);
   panel.classList.add('open');
-  // Same modal treatment as Settings: scrim at every width (D-15).
+  // Same modal treatment as Settings: scrim at every width.
   const scrim = document.getElementById('drawer-backdrop');
   if (scrim) { scrim.classList.add('active'); scrim.classList.toggle('desktop-modal', window.innerWidth > 768); }
+  if (typeof setBackdropInert === 'function') setBackdropInert(true);
   notifUnread = 0;
   persistNotifs();
   renderNotifPanel();
@@ -828,12 +856,11 @@ function closeNotifPanel() {
   if (panel && typeof setPanelInert === 'function') setPanelInert('notif-panel', true);
   document.getElementById('notif-btn')?.setAttribute('aria-expanded', 'false');
   document.removeEventListener('click', closeNotifOnClickOutside, true);
-  // This close path previously left the scrim active: an invisible fixed
-  // overlay kept eating every click (Settings included) until page reload.
-  // Release it unless another drawer is still using it.
+  // Release the scrim and background inertness unless another drawer is still using it.
   if (!document.getElementById('settings-panel')?.classList.contains('open') &&
       !document.getElementById('sidebar')?.classList.contains('mobile-open')) {
     document.getElementById('drawer-backdrop')?.classList.remove('active', 'desktop-modal');
+    if (typeof setBackdropInert === 'function') setBackdropInert(false);
   }
 }
 function closeNotifOnClickOutside(e) {
@@ -845,12 +872,23 @@ function closeNotifOnClickOutside(e) {
 }
 function clearNotifItem(id) {
   notifLog = notifLog.filter(n => n.id !== id);
+  if (notifUnread > notifLog.length) notifUnread = notifLog.length;
   persistNotifs();
   renderNotifPanel();
 }
 function clearAllNotifs() {
-  notifLog = [];
-  notifUnread = 0;
+  if (_notifFilterType !== 'all' || _notifFilterQuery) {
+    const query = _notifFilterQuery;
+    const type = _notifFilterType;
+    notifLog = notifLog.filter(n => {
+      if (type !== 'all' && n.type !== type) return true;
+      if (query && !n.msg.toLowerCase().includes(query)) return true;
+      return false;
+    });
+  } else {
+    notifLog = [];
+  }
+  if (notifUnread > notifLog.length) notifUnread = notifLog.length;
   persistNotifs();
   renderNotifPanel();
 }
@@ -1093,6 +1131,7 @@ function setupFileListTouch() {
 function showPinScreen() {
   if (!window._appUnlocked && !tabs.length) return; // late 401 must not erase a typed PIN
   window._appUnlocked = false;
+  try { if (typeof window._clearHostSessionTokens === 'function') window._clearHostSessionTokens(); } catch {}
   lastFocusedElement = null;
   if (typeof _focusStack !== 'undefined') _focusStack.length = 0;
   for (const pending of _confirmQueue.splice(0)) pending.resolve(false);
@@ -1147,6 +1186,13 @@ function showPinScreen() {
 uiActions.register("click", {
   "focus-workspace-content": function (event) { document.getElementById('content')?.setAttribute('tabindex','-1');document.getElementById('content')?.focus(); },
   "toggle-notif-panel": function (event) { return toggleNotifPanel(); },
+  "toggle-notif-prefs": function (event) { return toggleNotifPrefs(); },
+  "toggle-desktop-notif-perm": function (event) { return toggleDesktopNotifPerm(); },
+  "clear-notif-search": function (event) { return clearNotifSearch(); },
+  "set-notif-filter-all": function (event) { return setNotifFilterType('all'); },
+  "set-notif-filter-error": function (event) { return setNotifFilterType('error'); },
+  "set-notif-filter-warning": function (event) { return setNotifFilterType('warning'); },
+  "set-notif-filter-success": function (event) { return setNotifFilterType('success'); },
   "focus-workspace": function (event) { return event.stopPropagation(); },
   "clear-all-notifs": function (event) { return clearAllNotifs(); },
   "close-notif-panel": function (event) { return closeNotifPanel(); },
@@ -1166,9 +1212,18 @@ uiActions.register("keydown", {
   "focus-workspace-cmd-lib-cmd-input": function (event) { if(event.key==='Enter')document.getElementById('cmd-lib-cmd-input').focus(); },
 });
 uiActions.register("input", {
+  "filter-notifs": function (event) { return filterNotifs(); },
   "clear-field-error-git-msg-error": function (event) { return clearFieldError('git-msg-error'); },
   "clear-field-error-pin-field-error": function (event) { return clearFieldError('pin-field-error'); },
   "clear-field-error-lic-field-error": function (event) { return clearFieldError('lic-field-error'); },
   "clear-field-error-tunnel-field-error": function (event) { return clearFieldError('tunnel-field-error'); },
   "clear-field-error-ssh-field-error": function (event) { return clearFieldError('ssh-field-error'); },
+});
+uiActions.register("change", {
+  "toggle-notif-pref-sound": function (event) {
+    setNotifPref('sound', !!this.checked);
+  },
+  "toggle-notif-pref-banners": function (event) {
+    setNotifPref('banners', !!this.checked);
+  },
 });

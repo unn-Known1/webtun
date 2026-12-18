@@ -185,3 +185,123 @@ test('toggling panel Markdown and HTML preview renders content without cancellin
   assert.match(lastDoc, /<p>Hello HTML<\/p>/);
 });
 
+test('notification badge syncs empty string on zero and clearAllNotifs respects active filter', () => {
+  const source = fs.readFileSync('public/js/ui.js', 'utf8');
+  const countEl = { textContent: '0' };
+  const btnEl = { classList: { contains: () => false, toggle() {} } };
+  const headEl = { textContent: '' };
+  const allEl = { textContent: '' };
+  const errEl = { textContent: '' };
+  const warnEl = { textContent: '' };
+  const succEl = { textContent: '' };
+  const clearBtn = { textContent: '', disabled: false };
+  const storage = new Map();
+  const context = {
+    document: {
+      getElementById: id => {
+        if (id === 'notif-count') return countEl;
+        if (id === 'notif-btn') return btnEl;
+        if (id === 'notif-head-count') return headEl;
+        if (id === 'notif-chip-all-count') return allEl;
+        if (id === 'notif-chip-error-count') return errEl;
+        if (id === 'notif-chip-warning-count') return warnEl;
+        if (id === 'notif-chip-success-count') return succEl;
+        if (id === 'notif-clear-all') return clearBtn;
+        if (id === 'notif-list') return { innerHTML: '', appendChild() {}, addEventListener() {} };
+        return null;
+      },
+      querySelectorAll: () => [],
+      createElement: () => ({ style: {}, dataset: {}, classList: { add() {} }, setAttribute() {}, appendChild() {}, append() {}, addEventListener() {} }),
+    },
+    safeStorage: {
+      getItem: k => storage.get(k) ?? null,
+      setItem: (k, v) => storage.set(k, String(v)),
+    },
+    TOAST_ICONS: {},
+    console,
+  };
+  vm.createContext(context);
+  vm.runInContext(source.slice(source.indexOf('const NOTIF_MAX = 100;'), source.indexOf('// ── Context menus')), context);
+
+  // Initial state should have empty textContent so :empty hides it
+  context.updateNotifBadge();
+  assert.equal(countEl.textContent, '');
+
+  // Log some notifications
+  context.logNotification('Process started', 'info');
+  context.logNotification('Disk failure', 'error');
+  context.logNotification('Memory warning', 'warning');
+
+  assert.equal(countEl.textContent, '3');
+  assert.equal(allEl.textContent, 3);
+  assert.equal(errEl.textContent, 1);
+
+  // Filter by error and clear matching
+  context.setNotifFilterType('error');
+  context.clearAllNotifs();
+
+  // Only the error should be cleared; info and warning remain
+  assert.equal(allEl.textContent, 2);
+  assert.equal(errEl.textContent, 0);
+  assert.equal(warnEl.textContent, 1);
+
+  // Now switch filter back to all and clear all
+  context.setNotifFilterType('all');
+  context.clearAllNotifs();
+  assert.equal(allEl.textContent, 0);
+  assert.equal(countEl.textContent, '');
+});
+
+test('playNotifSound reuses shared AudioContext singleton without leak', () => {
+  const source = fs.readFileSync('public/js/ui.js', 'utf8');
+  let contextsCreated = 0;
+  let resumed = 0;
+  class MockAudioContext {
+    constructor() {
+      contextsCreated++;
+      this.state = 'suspended';
+      this.currentTime = 0;
+      this.destination = {};
+    }
+    resume() {
+      resumed++;
+      this.state = 'running';
+      return Promise.resolve();
+    }
+    createOscillator() {
+      return {
+        connect() {},
+        disconnect() {},
+        start() {},
+        stop() {},
+        frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }
+      };
+    }
+    createGain() {
+      return {
+        connect() {},
+        disconnect() {},
+        gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }
+      };
+    }
+  }
+  const storage = new Map([['wt-notif-prefs', JSON.stringify({ sound: true })]]);
+  const context = {
+    window: { AudioContext: MockAudioContext },
+    safeStorage: {
+      getItem: k => storage.get(k) ?? null,
+      setItem: (k, v) => storage.set(k, String(v)),
+    },
+    console,
+  };
+  vm.createContext(context);
+  vm.runInContext(source.slice(source.indexOf('// Notification Preferences'), source.indexOf('function sendDesktopNotification')), context);
+
+  context.playNotifSound('success');
+  context.playNotifSound('error');
+  context.playNotifSound('info');
+
+  assert.equal(contextsCreated, 1);
+  assert.equal(resumed, 1);
+});
+

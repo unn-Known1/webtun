@@ -78,6 +78,39 @@ function startScreensaverNow() {
 }
 let lpPulseTimer = null;
 let lpCpuSamples = [];
+let lpSparkRange = '15m';
+let lpSparkLastHistAt = 0;
+const LP_CHECKLIST_DISMISSED_KEY = 'wt-lp-checklist-dismissed';
+
+async function seedLpSparkHistory(force) {
+  if (!window._appUnlocked || settings.datasaver || document.hidden) return;
+  const now = Date.now();
+  if (!force && now - lpSparkLastHistAt < 15000 && lpCpuSamples.length >= 2) return;
+  lpSparkLastHistAt = now;
+  try {
+    const r = await api(`/api/system/history?range=${encodeURIComponent(lpSparkRange)}`);
+    if (r && Array.isArray(r.samples) && r.samples.length) {
+      const vals = r.samples.map(s => Math.max(0, Number(s.cpu) || 0)).slice(-48);
+      if (vals.length >= 1) {
+        lpCpuSamples = vals;
+        drawLpSpark();
+      }
+    }
+  } catch {}
+}
+
+function setLpSparkRange(el) {
+  const range = (el && el.dataset && el.dataset.range) ? el.dataset.range : '15m';
+  if (!['15m', '1h', '24h'].includes(range)) return;
+  lpSparkRange = range;
+  document.querySelectorAll('#launchpad .lp-spark-range').forEach(btn => {
+    const active = btn.dataset.range === lpSparkRange;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+  seedLpSparkHistory(true);
+}
+
 function drawLpSpark() {
   try {
     const cv = document.getElementById('lp-spark');
@@ -144,6 +177,7 @@ async function tickLpPulse() {
 function startLpPulse() {
   stopLpPulse();
   if (settings.datasaver || !window._appUnlocked) return;
+  seedLpSparkHistory(false);
   tickLpPulse();
   lpPulseTimer = setInterval(tickLpPulse, 5000);
 }
@@ -219,8 +253,64 @@ function renderLaunchpad() {
   }
   renderLpSessions();
   try { if (typeof renderLpHosts === 'function') renderLpHosts(); } catch {}
+  try { renderLpChecklist(); } catch {}
   renderLpToday();
   wireLpKeys();
+}
+
+function dismissLpChecklist() {
+  try { safeStorage.setItem(LP_CHECKLIST_DISMISSED_KEY, '1'); } catch {}
+  const el = document.getElementById('lp-checklist');
+  if (el) el.style.display = 'none';
+}
+
+async function renderLpChecklist() {
+  const el = document.getElementById('lp-checklist');
+  const itemsEl = document.getElementById('lp-checklist-items');
+  if (!el || !itemsEl) return;
+  if (!window._appUnlocked) { el.style.display = 'none'; return; }
+  try {
+    if (safeStorage.getItem(LP_CHECKLIST_DISMISSED_KEY) === '1') {
+      el.style.display = 'none';
+      return;
+    }
+  } catch {}
+  el.style.display = '';
+
+  let pinProtected = false;
+  let passkeyCount = 0;
+  let tunnelCount = 0;
+  try {
+    const [ar, tr, pk] = await Promise.allSettled([
+      api('/api/auth/required', { silent: true }),
+      api('/api/tunnel', { silent: true }),
+      api('/api/passkeys', { silent: true }),
+    ]);
+    if (ar.status === 'fulfilled' && ar.value) pinProtected = !!ar.value.required;
+    if (tr.status === 'fulfilled' && tr.value && Array.isArray(tr.value.tunnels)) tunnelCount = tr.value.tunnels.length;
+    if (pk.status === 'fulfilled' && pk.value && Array.isArray(pk.value.passkeys)) passkeyCount = pk.value.passkeys.length;
+  } catch {}
+
+  const isStandalone = !!(window.matchMedia && (window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone));
+  const isInstalled = isStandalone || !!window.electronAPI;
+  const workspaceReady = !!(typeof currentPath === 'string' && currentPath.trim());
+
+  const checks = [
+    { done: pinProtected || passkeyCount > 0, label: 'Protect access with PIN or Passkey', action: 'open-settings-security', cta: 'Security' },
+    { done: tunnelCount > 0, label: 'Verify remote access tunnel', action: 'open-settings-tunnel', cta: 'Tunnels' },
+    { done: isInstalled, label: 'Install WebTun as PWA or Desktop app', action: 'install-pwa', cta: 'Install' },
+    { done: workspaceReady, label: 'Workspace folder connected', action: 'lp-open-explorer', cta: 'Explorer' },
+  ];
+
+  const doneCount = checks.filter(c => c.done).length;
+  const metaEl = document.getElementById('lp-checklist-meta');
+  if (metaEl) metaEl.textContent = `${doneCount}/${checks.length} ready`;
+
+  itemsEl.innerHTML = checks.map(c => `<div class="lp-check-row${c.done ? ' done' : ''}">
+    <span class="lp-check-mark" aria-hidden="true">${c.done ? '✓' : '○'}</span>
+    <span class="lp-check-label">${esc(c.label)}</span>
+    ${!c.done ? `<button type="button" class="btn btn-ghost sm" data-action="${esc(c.action)}">${esc(c.cta)}</button>` : '<span class="lp-check-done">Done</span>'}
+  </div>`).join('');
 }
 
 async function renderLpSessions() {
@@ -359,5 +449,9 @@ function wireLpKeys() {
 uiActions.register("click", {
   "toggle-launchpad": function (event) { return toggleLaunchpad(); },
   "lp-open-explorer": function (event) { return lpOpenExplorer(); },
+  "lp-spark-range": function () { return setLpSparkRange(this); },
+  "lp-dismiss-checklist": function () { return dismissLpChecklist(); },
+  "open-settings-security": function () { return openSettings('security'); },
+  "open-settings-tunnel": function () { return openSettings('tunnel'); },
   "start-screensaver-now": function (event) { return startScreensaverNow(); },
 });

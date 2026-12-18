@@ -1,4 +1,4 @@
-const CACHE = 'webtun-v64';
+const CACHE = 'webtun-v67';
 const PRECACHE = [
   '/',
   '/index.html',
@@ -9,13 +9,16 @@ const PRECACHE = [
   '/vendor/addon-web-links.js',
   '/vendor/addon-unicode11.js',
   '/vendor/addon-webgl.js',
-  // Preview libs are vendored, not CDN: markdown/HTML/DOCX previews must work
-  // offline and behind a CDN-blocked tunnel.
+  // Preview & editor libs are vendored, not CDN: markdown/HTML/DOCX previews and
+  // the CodeMirror 6 editor must work offline and behind a CDN-blocked tunnel.
   '/vendor/marked.min.js',
   '/vendor/purify.min.js',
+  '/vendor/cm6.bundle.js',
   '/js/editor-buffers.js',
   '/js/editor-adapter.js',
+  '/js/editor-worker.js',
   '/js/core.js',
+  '/js/sync.js',
   '/js/actions.js',
   '/js/ui.js',
   '/js/tabs.js',
@@ -37,6 +40,7 @@ const PRECACHE = [
   '/js/palette.js',
   '/js/services.js',
   '/js/hosts.js',
+  '/js/workspaces.js',
   '/js/misc.js',
   '/js/theme-init.js',
   '/docs.html',
@@ -55,7 +59,7 @@ self.addEventListener('install', e => {
     // whole precache empty. One bad entry should degrade gracefully, not disable offline.
     caches.open(CACHE)
       .then(c => Promise.all(PRECACHE.map(u => c.add(u).catch(() => {}))))
-    // Do not skipWaiting automatically — let activate wait for user prompt (F87)
+    // Do not skipWaiting automatically — let activate wait for user prompt
   );
 });
 
@@ -156,7 +160,7 @@ function offlineFallback(request) {
     if (request.destination === 'document' || (request.headers.get('accept') || '').includes('text/html')) {
       // Was a bare unstyled <p>, which rendered UA-default black-on-white with
       // no retry affordance on an app whose whole identity is a themed
-      // workspace (S-20). Inline so it stays dependency-free and offline-safe.
+      // workspace. Inline so it stays dependency-free and offline-safe.
       return new Response(`<!DOCTYPE html>
 <html lang="en"><head>
 <meta charset="UTF-8">

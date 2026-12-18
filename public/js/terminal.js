@@ -470,6 +470,19 @@ function connectWebSocket(tab, isReconnect = false) {
               } else if (code === '52') {
                 // OSC 52: Clipboard operations
                 handleOsc52(value, tab);
+              } else if (code === '9') {
+                // OSC 9: iTerm2/ConEmu desktop notification (\x1b]9;Message\x07)
+                if (value && typeof toast === 'function') {
+                  toast(value, 'info');
+                }
+              } else if (code === '777') {
+                // OSC 777: rxvt-unicode notification (\x1b]777;notify;Title;Message\x07)
+                const parts = value.split(';');
+                if (parts[0] === 'notify' && typeof toast === 'function') {
+                  const title = parts[1] || '';
+                  const msg = parts.slice(2).join(';') || title || 'Notification';
+                  toast(title && msg !== title ? `${title}: ${msg}` : msg, 'info');
+                }
               } else {
                 // OSC 0/1/2 (window/icon titles) and anything else we do not
                 // consume: forward verbatim so xterm fires onTitleChange.
@@ -622,6 +635,13 @@ function handleClientEvent(payload) {
     } catch {}
     try {
       if (typeof updateLaunchpad === 'function') updateLaunchpad();
+    } catch {}
+  } else if (ev.event === 'system-alert') {
+    const msg = ev.message || `${ev.label || 'System alert'}${ev.value != null ? ': ' + ev.value + '%' : ''}`;
+    try { toast(msg, 'warning'); } catch {}
+    try {
+      const sysModal = document.getElementById('sys-overlay');
+      if (sysModal && sysModal.classList.contains('open') && typeof refreshSystemAlerts === 'function') refreshSystemAlerts();
     } catch {}
   }
 }
@@ -795,6 +815,7 @@ function initTerminal(tab) {
 
   term.open(tab.wrapper);
   ensureTabWebGL(tab);
+  registerTerminalPathLinker(term, tab);
 
   // Keep TUI wheel events in xterm so alternate-screen apps receive their
   // expected arrow keys or mouse reports. For shell scrollback, preserve
@@ -905,6 +926,15 @@ function initTerminal(tab) {
   if (tab.textarea && !tab.textarea.id) {
     tab.textarea.id = 'xterm-helper-' + tab.id;
     tab.textarea.name = 'terminal-input';
+  }
+  if (tab.textarea) {
+    try {
+      tab.textarea.setAttribute('autocorrect', 'off');
+      tab.textarea.setAttribute('autocapitalize', 'off');
+      tab.textarea.setAttribute('spellcheck', 'false');
+      tab.textarea.setAttribute('autocomplete', 'off');
+      tab.textarea.setAttribute('enterkeyhint', 'enter');
+    } catch {}
   }
 
   // Intercept paste events to use bracketed paste mode (required for TUI apps like vim, nano, mc).
@@ -1327,6 +1357,88 @@ function initTerminal(tab) {
     if (!tab.closed) connectWebSocket(tab, false);
   });
 
+}
+
+function registerTerminalPathLinker(term, tab) {
+  if (!term || typeof term.registerLinkProvider !== 'function') return;
+  const PATH_RE = /(?:^|[\s"'(\[=])((?:[A-Za-z]:[\\/]|~\/|\.{1,2}[\\/]|\/)?(?:[A-Za-z0-9_.\-@]+[\\/])*[A-Za-z0-9_.\-]+\.[A-Za-z0-9]{1,10}(?::\d+(?::\d+)?|\(\d+(?:,\s*\d+)?\))?|(?:~\/|\.{1,2}[\\/]|\/)[A-Za-z0-9_.\-@/\\]+(?::\d+(?::\d+)?)?)/g;
+  try {
+    term.registerLinkProvider({
+      provideLinks(bufferLineNumber, callback) {
+        try {
+          const buf = term.buffer && term.buffer.active;
+          const lineObj = buf && buf.getLine(bufferLineNumber - 1);
+          if (!lineObj) { callback(undefined); return; }
+          const text = lineObj.translateToString(false);
+          if (!text || text.length > 2000) { callback(undefined); return; }
+          const links = [];
+          PATH_RE.lastIndex = 0;
+          let m;
+          while ((m = PATH_RE.exec(text)) !== null) {
+            const fullPrefix = m[0];
+            const token = m[1];
+            if (!token || token.length < 3) continue;
+            // Skip URLs or protocol schemes
+            const offsetInFull = fullPrefix.indexOf(token);
+            const startIdx = m.index + offsetInFull;
+            const before = text.slice(Math.max(0, startIdx - 10), startIdx);
+            if (/[A-Za-z0-9+.-]+:\/\/$/.test(before) || /^https?:\/\//i.test(token) || /^wss?:\/\//i.test(token) || /^file:\/\//i.test(token)) {
+              continue;
+            }
+            // Require either a slash/backslash OR a file:line suffix OR known code extension
+            const hasSlash = token.includes('/') || token.includes('\\');
+            const hasLine = /:\d+|\(\d+/.test(token);
+            if (!hasSlash && !hasLine && !/\.(js|jsx|ts|tsx|py|go|rs|json|yaml|yml|md|html|css|scss|sh|c|cpp|h|java|rb|toml|txt|log)$/i.test(token)) {
+              continue;
+            }
+            const endIdx = startIdx + token.length;
+            links.push({
+              range: {
+                start: { x: startIdx + 1, y: bufferLineNumber },
+                end: { x: endIdx, y: bufferLineNumber },
+              },
+              text: token,
+              activate: async () => {
+                let rawPath = token;
+                let line = null;
+                let col = 1;
+                const colonMatch = rawPath.match(/^(.*?):(\d+)(?::(\d+))?$/);
+                const parenMatch = !colonMatch && rawPath.match(/^(.*?)\((\d+)(?:,\s*(\d+))?\)$/);
+                if (colonMatch) {
+                  rawPath = colonMatch[1];
+                  line = parseInt(colonMatch[2], 10);
+                  if (colonMatch[3]) col = parseInt(colonMatch[3], 10);
+                } else if (parenMatch) {
+                  rawPath = parenMatch[1];
+                  line = parseInt(parenMatch[2], 10);
+                  if (parenMatch[3]) col = parseInt(parenMatch[3], 10);
+                }
+                const cwd = tab.cwd || (typeof currentPath !== 'undefined' ? currentPath : '');
+                try {
+                  const res = await api(`/api/files/resolve?path=${encodeURIComponent(rawPath)}&cwd=${encodeURIComponent(cwd || '')}`, { silent: true });
+                  if (!res || res.error || !res.exists) {
+                    toast(`Cannot resolve path: ${rawPath}`, 'warning');
+                    return;
+                  }
+                  if (res.isDir) {
+                    if (typeof selectRailPane === 'function') selectRailPane('files', { forceOpen: true });
+                    if (typeof loadFiles === 'function') loadFiles(res.path);
+                  } else if (typeof openFileEditor === 'function') {
+                    await openFileEditor(res.path, line ? { line, ch: Math.max(0, col - 1) } : {});
+                  }
+                } catch {
+                  toast(`Cannot open ${rawPath}`, 'warning');
+                }
+              },
+            });
+          }
+          callback(links.length ? links : undefined);
+        } catch {
+          callback(undefined);
+        }
+      },
+    });
+  } catch {}
 }
 
 function getActiveTab() { return tabs.find(t => t.id === activeTabId); }
@@ -1817,7 +1929,7 @@ function toggleTermSelect() {
   termSelectMode = !termSelectMode;
   const btn = document.getElementById('sel-toggle-btn');
   if (btn) btn.classList.toggle('sel-mode', termSelectMode);
-  // The reconciler swaps the main bar for the selection row in one place (M-21).
+  // The reconciler swaps the main bar for the selection row in one place.
   try { applyMobileKeyBarState(); } catch {}
 
   // Selection mode is global: every tab (active or background) becomes
@@ -2339,7 +2451,7 @@ function keyboardOverlap() {
 
 // xterm's helper element is a real TEXTAREA, so terminal focus is covered by
 // the tag check. `closest('.xterm')` is deliberately absent: a plain click in
-// the terminal raised the keyboard state on desktop (M-25).
+// the terminal raised the keyboard state on desktop.
 function keyboardInputFocused() {
   const active = document.activeElement;
   if (!active) return false;
@@ -2351,7 +2463,7 @@ function keyboardInputFocused() {
 // Any OTHER focused field (Command Library search, the fuzzy finder, the
 // in-terminal search bar) only needs the inset — treating them as terminal
 // focus popped the key bar over those drawers and shrank a terminal the user
-// was not looking at (M-18).
+// was not looking at.
 function terminalKeyboardFocused() {
   const active = document.activeElement;
   if (!active) return false;
@@ -2390,7 +2502,7 @@ function scheduleKeyboardRefit() {
   _kbFitTimer = setTimeout(refitActiveSurface, 160);
 }
 
-// Single source of truth for the three mobile key rows (M-21). Seven call sites
+// Single source of truth for the three mobile key rows. Seven call sites
 // used to write `style.display` blindly, so state could desync: the terminal
 // kept reserving clearance for a hidden bar, and the bar could reappear in
 // flow (i.e. under the keyboard) without its docked class.
@@ -2431,7 +2543,7 @@ function applyMobileKeyBarState(opts) {
 
 function applyViewportState() {
   // Mobile/tablet only. A desktop visual viewport smaller than the layout
-  // viewport (OSK, occluded window) must not resize the workspace (M-25).
+  // viewport (OSK, occluded window) must not resize the workspace.
   if (window.innerWidth > 768) {
     document.documentElement.style.removeProperty('--app-height');
     return;
@@ -2482,12 +2594,12 @@ function applyViewportState() {
     // the containing block of the mobile #editor-view overlay, so a single
     // margin both resizes #terminals (flex child) and lifts that overlay.
     // Applying it to the child as well is what collapsed the terminal to a few
-    // pixels (M-00) and the editor panel with it (M-15).
+    // pixels and the editor panel with it.
     const cap = Math.max(0, terminalAvailableHeight() - MIN_TERM_H);
     splitArea.style.marginBottom = Math.min(overlap + keysOffset, cap) + 'px';
     // Publish the raw overlap so fixed surfaces (toasts, sheets, context menus)
     // can clear the keyboard. They are position:fixed and were rendering behind
-    // it because nothing told them how tall it is (M-22).
+    // it because nothing told them how tall it is.
     const fixedInset = Math.max(0, document.documentElement.clientHeight - visibleBottom);
     document.documentElement.style.setProperty('--kb-inset', fixedInset + 'px');
     terminals.style.marginBottom = '';
@@ -2512,7 +2624,7 @@ function applyViewportState() {
     if (ctrlRow) { ctrlRow.classList.remove('keyboard-docked'); ctrlRow.style.bottom = ''; ctrlRow.style.top = ''; }
     if (mnav && isMobile) mnav.style.display = 'flex';
     // Keyboard closed: re-derive all three rows from state rather than clearing
-    // the flags by hand (M-21).
+    // the flags by hand.
     try { applyMobileKeyBarState(); } catch {}
   }
   scheduleKeyboardRefit();
@@ -2532,7 +2644,7 @@ function setupVisualViewport() {
     window.visualViewport.addEventListener('resize', handler);
     window.visualViewport.addEventListener('scroll', handler);
   }
-  // Fallback for browsers without visualViewport, plus rotation (M-28).
+  // Fallback for browsers without visualViewport, plus rotation.
   window.addEventListener('resize', handler);
   window.addEventListener('orientationchange', handler);
   window.addEventListener('pageshow', handler);
@@ -2551,7 +2663,7 @@ function setupVisualViewport() {
     document.removeEventListener('focusin', handler);
     document.removeEventListener('focusout', handler);
     // Re-armable: a bfcache restore used to leave this latched, killing
-    // keyboard handling for the rest of the page's life (M-17).
+    // keyboard handling for the rest of the page's life.
     _viewportHandlerInstalled = false;
     cancelAnimationFrame(_viewportFrame);
     _viewportFrame = null;
@@ -2573,7 +2685,7 @@ function setupMobileKeys() {
   } catch {}
   // Every resize (including each step of the keyboard animation) routes through
   // the reconciler, which respects _ctrlRowOpen instead of slamming the row
-  // shut (M-19) and clears stranded mobile chrome past the breakpoint (M-23).
+  // shut and clears stranded mobile chrome past the breakpoint.
   shiftLatch = false; altLatch = false;
   applyMobileKeyBarState();
   if (window.innerWidth > 768) {
@@ -2607,7 +2719,7 @@ function toggleMobileKeyboard() {
     hideMobileKeyboard();
   } else {
     ta.focus({ preventScroll: true });
-    // Honour the setting and the viewport via the reconciler (M-20/M-21):
+    // Honour the setting and the viewport via the reconciler:
     // forcing the bar on unconditionally left it in flow beneath an overlay
     // keyboard, taking 44px the terminal needed with no clearance reserved.
     applyMobileKeyBarState();
@@ -2636,7 +2748,7 @@ function hideMobileKeyboard() {
   } catch {}
   // The keyboard is still animating closed and sendKey() re-focuses the
   // terminal, so zeroing the inset here left the workspace hidden until the
-  // next viewport event — which some engines never send (M-24). Let the
+  // next viewport event — which some engines never send. Let the
   // handler own the reset once the blur has settled.
   setTimeout(() => { try { applyViewportState(); } catch {} }, 350);
 }

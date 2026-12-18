@@ -85,6 +85,7 @@ test('an external reload keeps edits typed while the read was pending', async ({
 
 test('native textarea fallback supports editing, handover, and saving', async ({ page }) => {
   await page.route('https://cdn.jsdelivr.net/**',route=>route.abort());
+  await page.route('**/vendor/cm6.bundle.js*',route=>route.abort());
   await ready(page); await openPanel(page,'beta.txt');
   await page.locator('#editor-textarea').fill('fallback edits');
   await page.evaluate(() => openEditorAsTab());

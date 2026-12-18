@@ -153,8 +153,6 @@ let _bmHoverTimer = null;
   bmList.addEventListener('mouseleave', maybePeekClose);
 })();
 
-// Fuzzy finder / unified command palette moved to public/js/palette.js (F-03).
-
 // ═══════════════════════════════════════════════════════
 // COMMAND LIBRARY
 // ═══════════════════════════════════════════════════════
@@ -217,8 +215,7 @@ function toggleCmdLib() {
   // drawer for audits.
   if (!isOpen) panel.setAttribute('aria-modal', 'true');
   else panel.removeAttribute('aria-modal');
-  // The header's Command Library button is gone (D-01); reflect the open state
-  // on the More-menu item, which is now the entry point.
+  // Reflect the open state on the More-menu item.
   document.querySelectorAll('[data-more-item="cmdlib"]').forEach(el => {
     el.classList.toggle('active', !isOpen);
     el.setAttribute('aria-expanded', String(!isOpen));
@@ -1404,6 +1401,8 @@ function openSystemStats() {
   document.getElementById('sys-loading').style.display = 'block';
   document.getElementById('sys-content').style.display = 'none';
   refreshSystemStats(true);
+  try { refreshSystemHistory(true); } catch {}
+  try { refreshSystemAlerts(true); } catch {}
   clearInterval(sysStatsTimer);
   if (!settings.datasaver) {
     sysStatsTimer = setInterval(() => {
@@ -1503,6 +1502,8 @@ async function refreshSystemStats(showLoading) {
   }
 
   try { refreshSystemNetwork(false); } catch {}
+  try { refreshSystemHistory(false); } catch {}
+  try { refreshSystemAlerts(false); } catch {}
 
   document.getElementById('sys-uptime-val').textContent = fmtUptime(data.uptime);
   document.getElementById('sys-uptime-sub').textContent = data.hostname + ' · ' + data.platform;
@@ -1565,6 +1566,184 @@ function updateSysSparklines(cpuPct, memPct) {
   if (_sysMemHistory.length > 24) _sysMemHistory.shift();
   renderSparklineSvg(document.getElementById('sys-cpu-sparkline'), _sysCpuHistory, 'var(--accent)');
   renderSparklineSvg(document.getElementById('sys-mem-sparkline'), _sysMemHistory, 'var(--cyan)');
+}
+
+let _sysHistRange = '15m';
+let _sysHistLastAt = 0;
+let _sysAlertRules = [];
+let _sysActiveAlerts = [];
+let _sysAlertsLastAt = 0;
+
+function setSysHistRange(el) {
+  const range = el && el.dataset ? el.dataset.range : '15m';
+  if (!['15m', '1h', '24h'].includes(range)) return;
+  _sysHistRange = range;
+  document.querySelectorAll('#sys-history-section .sys-range-btn').forEach(btn => {
+    const active = btn.dataset.range === _sysHistRange;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+  refreshSystemHistory(true);
+}
+
+function _buildTelemetryChartSvg(samples, getter, maxFixed, color) {
+  const w = 220;
+  const h = 48;
+  if (!samples || samples.length < 2) {
+    return `<svg viewBox="0 0 ${w} ${h}" class="sys-hist-svg" aria-hidden="true"><line x1="0" y1="${h - 4}" x2="${w}" y2="${h - 4}" stroke="var(--border)" stroke-width="1" stroke-dasharray="3 3"/></svg>`;
+  }
+  const vals = samples.map(s => Math.max(0, Number(getter(s)) || 0));
+  const peak = maxFixed != null ? maxFixed : Math.max(1, ...vals);
+  const pts = vals.map((v, i) => {
+    const x = ((i / (vals.length - 1)) * w).toFixed(1);
+    const y = (h - 3 - Math.min(1, v / peak) * (h - 8)).toFixed(1);
+    return `${x},${y}`;
+  }).join(' ');
+  const areaPts = `0,${h} ${pts} ${w},${h}`;
+  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" class="sys-hist-svg" aria-hidden="true">
+    <polygon points="${areaPts}" fill="${color}" fill-opacity="0.14"/>
+    <polyline fill="none" stroke="${color}" stroke-width="1.8" stroke-linejoin="round" points="${pts}"/>
+  </svg>`;
+}
+
+async function refreshSystemHistory(force) {
+  const grid = document.getElementById('sys-history-charts');
+  const metaEl = document.getElementById('sys-history-meta');
+  if (!grid) return;
+  const now = Date.now();
+  if (!force && now - _sysHistLastAt < 9500) return;
+  _sysHistLastAt = now;
+  try {
+    const r = await api(`/api/system/history?range=${encodeURIComponent(_sysHistRange)}`);
+    if (!r || r.error) {
+      if (metaEl) metaEl.textContent = (r && r.error) || 'Telemetry history unavailable';
+      return;
+    }
+    const samples = Array.isArray(r.samples) ? r.samples : [];
+    if (metaEl) {
+      const firstTs = samples.length ? new Date(samples[0].ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+      const lastTs = samples.length ? new Date(samples[samples.length - 1].ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+      metaEl.textContent = samples.length
+        ? `${samples.length} sample${samples.length === 1 ? '' : 's'} · ${firstTs}–${lastTs}`
+        : 'Collecting telemetry samples…';
+    }
+    const latest = samples[samples.length - 1] || {};
+    const avg = (fn) => samples.length ? Math.round(samples.reduce((a, s) => a + (Number(fn(s)) || 0), 0) / samples.length) : 0;
+    const peak = (fn) => samples.length ? Math.max(...samples.map(s => Number(fn(s)) || 0)) : 0;
+    const fmtBps = (v) => `${formatSize(v || 0)}/s`;
+    const cards = [
+      {
+        title: 'CPU Trend',
+        cur: `${latest.cpu ?? 0}%`,
+        sub: `avg ${avg(s => s.cpu)}% · peak ${peak(s => s.cpu)}% · load ${latest.load1 ?? 0}`,
+        svg: _buildTelemetryChartSvg(samples, s => s.cpu, 100, 'var(--accent)'),
+      },
+      {
+        title: 'Memory Trend',
+        cur: `${latest.memPct ?? 0}%`,
+        sub: `avg ${avg(s => s.memPct)}% · peak ${peak(s => s.memPct)}%`,
+        svg: _buildTelemetryChartSvg(samples, s => s.memPct, 100, 'var(--cyan)'),
+      },
+      {
+        title: 'Network Throughput',
+        cur: `↓ ${fmtBps(latest.rxBps)} · ↑ ${fmtBps(latest.txBps)}`,
+        sub: `peak ↓ ${fmtBps(peak(s => s.rxBps))} · ↑ ${fmtBps(peak(s => s.txBps))}`,
+        svg: _buildTelemetryChartSvg(samples, s => (s.rxBps || 0) + (s.txBps || 0), null, 'var(--green)'),
+      },
+    ];
+    grid.innerHTML = cards.map(c => `<div class="sys-hist-card">
+      <div class="sys-hist-head">
+        <span class="sys-hist-title">${esc(c.title)}</span>
+        <span class="sys-hist-cur">${esc(c.cur)}</span>
+      </div>
+      ${c.svg}
+      <div class="sys-hist-sub">${esc(c.sub)}</div>
+    </div>`).join('');
+  } catch {
+    if (metaEl) metaEl.textContent = 'Could not load telemetry history';
+  }
+}
+
+function renderSystemAlerts() {
+  const rulesEl = document.getElementById('sys-alerts-rules');
+  const activeEl = document.getElementById('sys-alerts-active');
+  const saveBtn = document.getElementById('sys-alerts-save-btn');
+  if (!rulesEl || !activeEl) return;
+  const isAdmin = document.body.classList.contains('role-admin') ||
+    (!document.body.classList.contains('role-operator') && !document.body.classList.contains('role-viewer'));
+  if (saveBtn) saveBtn.style.display = isAdmin ? '' : 'none';
+
+  if (!_sysAlertRules.length) {
+    rulesEl.innerHTML = '<div class="svc-empty">No alert rules configured.</div>';
+  } else {
+    rulesEl.innerHTML = _sysAlertRules.map(rule => `<div class="sys-alert-rule" data-rule-id="${esc(rule.id)}">
+      <label class="sys-alert-enable">
+        <input type="checkbox" class="sys-alert-enabled-cb" ${rule.enabled ? 'checked' : ''} ${isAdmin ? '' : 'disabled'}>
+        <span>${esc(rule.label)}</span>
+      </label>
+      <div class="sys-alert-inputs">
+        <label>Threshold % <input type="number" class="sys-alert-thr" min="1" max="100" value="${Number(rule.threshold) || 90}" ${isAdmin ? '' : 'disabled'}></label>
+        <label>Sustained s <input type="number" class="sys-alert-sus" min="0" max="3600" value="${Number(rule.sustainedSec) || 0}" ${isAdmin ? '' : 'disabled'}></label>
+        <label>Cooldown s <input type="number" class="sys-alert-cd" min="10" max="86400" value="${Number(rule.cooldownSec) || 300}" ${isAdmin ? '' : 'disabled'}></label>
+      </div>
+    </div>`).join('');
+  }
+
+  if (!_sysActiveAlerts.length) {
+    activeEl.innerHTML = '<div class="sys-alert-none">No recent alert triggers.</div>';
+  } else {
+    activeEl.innerHTML = _sysActiveAlerts.slice(0, 8).map(a => {
+      const when = a.at ? new Date(a.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+      return `<div class="sys-alert-event">
+        <span class="svc-badge err">${esc(a.label || a.metric || 'alert')}</span>
+        <span class="sys-alert-msg">${esc(a.message || a.label)}</span>
+        <span class="sys-alert-time">${esc(when)}</span>
+      </div>`;
+    }).join('');
+  }
+}
+
+async function refreshSystemAlerts(force) {
+  const rulesEl = document.getElementById('sys-alerts-rules');
+  if (!rulesEl) return;
+  const now = Date.now();
+  if (!force && now - _sysAlertsLastAt < 9500) return;
+  _sysAlertsLastAt = now;
+  try {
+    const r = await api('/api/system/alerts');
+    if (!r || r.error) return;
+    _sysAlertRules = Array.isArray(r.rules) ? r.rules : [];
+    _sysActiveAlerts = Array.isArray(r.activeAlerts) ? r.activeAlerts : [];
+    renderSystemAlerts();
+  } catch {}
+}
+
+async function saveSystemAlerts(btn) {
+  const rulesEl = document.getElementById('sys-alerts-rules');
+  if (!rulesEl) return;
+  const rows = Array.from(rulesEl.querySelectorAll('.sys-alert-rule'));
+  const payload = rows.map(row => ({
+    id: row.dataset.ruleId,
+    enabled: !!row.querySelector('.sys-alert-enabled-cb')?.checked,
+    threshold: Number(row.querySelector('.sys-alert-thr')?.value || 90),
+    sustainedSec: Number(row.querySelector('.sys-alert-sus')?.value || 0),
+    cooldownSec: Number(row.querySelector('.sys-alert-cd')?.value || 300),
+  }));
+  if (btn) setBtnBusy(btn, true);
+  try {
+    const r = await api('/api/system/alerts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rules: payload }),
+    });
+    if (r.error) { toast(r.error, 'error'); return; }
+    _sysAlertRules = Array.isArray(r.rules) ? r.rules : payload;
+    _sysActiveAlerts = Array.isArray(r.activeAlerts) ? r.activeAlerts : _sysActiveAlerts;
+    renderSystemAlerts();
+    toast('System alert rules saved', 'success');
+  } finally {
+    if (btn) setBtnBusy(btn, false);
+  }
 }
 
 async function refreshSystemNetwork(manual) {
@@ -1956,6 +2135,31 @@ function refreshVersion() {
   }).catch(() => {});
   try { syncBookmarksFromServer(); } catch {}
   try { syncCmdLibFromServer(); } catch {}
+  try {
+    const btn = document.getElementById('about-update-btn');
+    const st = document.getElementById('about-update-status');
+    const hasUpdater = !!(window.electronAPI && typeof window.electronAPI.checkForUpdates === 'function');
+    if (btn) btn.style.display = hasUpdater ? '' : 'none';
+    if (st && !hasUpdater) st.textContent = '';
+  } catch {}
+}
+
+async function checkForElectronUpdates(btn) {
+  const st = document.getElementById('about-update-status');
+  if (!window.electronAPI || typeof window.electronAPI.checkForUpdates !== 'function') {
+    if (st) st.textContent = 'Updates are managed by your browser/PWA or server package manager.';
+    return;
+  }
+  if (btn) setBtnBusy(btn, true);
+  if (st) st.textContent = 'Checking for updates…';
+  try {
+    const msg = await window.electronAPI.checkForUpdates();
+    if (st) st.textContent = String(msg || 'Check completed.');
+  } catch (e) {
+    if (st) st.textContent = 'Update check failed: ' + ((e && e.message) || e);
+  } finally {
+    if (btn) setBtnBusy(btn, false);
+  }
 }
 
 // Warn before closing if there are unsaved changes or active terminals
@@ -2003,12 +2207,17 @@ uiActions.register("click", {
   "sort-sys-processes-cmd": function (event) { return sortSysProcesses('cmd'); },
   "refresh-system-stats": function (event) { return refreshSystemStats(true); },
   "refresh-sys-network": function (event) { return refreshSystemNetwork(true); },
+  "sys-hist-range": function () { return setSysHistRange(this); },
+  "refresh-sys-history": function () { return refreshSystemHistory(true); },
+  "save-sys-alerts": function () { return saveSystemAlerts(this); },
+  "refresh-sys-alerts": function () { return refreshSystemAlerts(true); },
   "close-system-stats": function (event) { return closeSystemStats(); },
   "dismiss-install": function (event) { return dismissInstall(); },
   "install-pwa": function (event) { return installPWA(); },
   "confirm-snippet-params": function () { return confirmSnippetParams(); },
   "close-overlay-snippet-params-overlay": function () { _snippetParamContext = null; return closeOverlay('snippet-params-overlay'); },
   "rail-snip-tab": function () { return switchRailSnipTab(this.dataset.snipTab); },
+  "check-electron-updates": function () { return checkForElectronUpdates(this); },
 });
 uiActions.register("keydown", {
   "toggle-bookmarks": function (event) { if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleBookmarks();}; },
