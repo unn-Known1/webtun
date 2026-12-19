@@ -6178,8 +6178,12 @@ body.role-viewer #editor-save-btn {
   #header .keep-awake {
     width: 44px; height: 44px; min-width: 44px; min-height: 44px;
   }
-  #mobile-keys, #mkey-ctrl-row, #mkey-sel-row { padding-top: 0; padding-bottom: 0; }
-  .mkey { min-height: 44px; height: 44px; }
+  #mobile-keys, #mkey-ctrl-row, #mkey-sel-row {
+    padding-top: 0; padding-bottom: 0;
+    height: calc(var(--mobilekey-h) + 1px);
+    min-height: calc(var(--mobilekey-h) + 1px);
+  }
+  .mkey { min-height: var(--mobilekey-h); height: var(--mobilekey-h); }
   /* Tab bar is 36px; expand tap target without changing layout. */
   .tab-nav-btn,
   #new-tab-btn,
