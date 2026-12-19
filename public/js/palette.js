@@ -51,6 +51,17 @@ function _fuzzyScore(query, target) {
   return qi === q.length ? Math.max(1, score - (t.length - q.length) * 0.1) : 0;
 }
 
+function showGitAdvancedTool(fieldId) {
+  try {
+    if (typeof selectRailPane === 'function') selectRailPane('git', { forceOpen: true });
+    const panel = document.getElementById('git-panel');
+    if (panel) panel.classList.add('open');
+    if (panel && !panel.classList.contains('show-rare') && typeof toggleGitAdvanced === 'function') toggleGitAdvanced();
+    const el = fieldId ? document.getElementById(fieldId) : null;
+    if (el) setTimeout(() => { try { el.focus(); } catch {} }, 30);
+  } catch {}
+}
+
 function _paletteCommands() {
   const list = [
     { id: 'cmd:new-term', title: 'New Terminal Tab', subtitle: 'Open a new shell session', badge: 'Command', run: () => newTab() },
@@ -72,8 +83,12 @@ function _paletteCommands() {
     { id: 'cmd:split-files', title: 'Toggle File Explorer', subtitle: 'Show or hide the file sidebar', badge: 'Command', run: () => { if (typeof toggleSidebar === 'function') toggleSidebar(); } },
     { id: 'cmd:rail-files', title: 'Show Files Sidebar', subtitle: 'Switch left rail to File Explorer', badge: 'Command', run: () => { if (typeof selectRailPane === 'function') selectRailPane('files', { forceOpen: true }); } },
     { id: 'cmd:rail-git', title: 'Show Git Sidebar', subtitle: 'Switch left rail to Source Control', badge: 'Command', run: () => { if (typeof selectRailPane === 'function') selectRailPane('git', { forceOpen: true }); } },
+    { id: 'cmd:git-merge', title: 'Git: Merge or Delete Branch…', subtitle: 'Show advanced Git actions and focus branch tools', badge: 'Command', run: () => showGitAdvancedTool('git-manage-branch') },
+    { id: 'cmd:git-blame', title: 'Git: Blame File…', subtitle: 'Show advanced Git actions and focus blame tool', badge: 'Command', run: () => showGitAdvancedTool('git-blame-file') },
+    { id: 'cmd:git-tag', title: 'Git: Create Tag…', subtitle: 'Show advanced Git actions and focus tag tool', badge: 'Command', run: () => showGitAdvancedTool('git-tag-input') },
     { id: 'cmd:rail-services', title: 'Show Services Sidebar', subtitle: 'Switch left rail to Services & Containers', badge: 'Command', run: () => { if (typeof selectRailPane === 'function') selectRailPane('services', { forceOpen: true }); } },
     { id: 'cmd:rail-snippets', title: 'Show Snippets Sidebar', subtitle: 'Switch left rail to Snippets & History', badge: 'Command', run: () => { if (typeof selectRailPane === 'function') selectRailPane('snippets', { forceOpen: true }); } },
+    { id: 'cmd:trash', title: 'Open Trash', subtitle: 'Restore or permanently delete recently removed files', badge: 'Command', run: () => { if (typeof openTrash === 'function') openTrash(); } },
     { id: 'cmd:sym-outline', title: 'Editor: Symbol Outline', subtitle: 'Jump to functions, classes, headings in active file (Ctrl+Shift+O)', badge: 'Editor', run: () => { if (typeof openSymbolOutline === 'function') openSymbolOutline(); } },
     { id: 'cmd:fold-all', title: 'Editor: Fold All Blocks', subtitle: 'Collapse all foldable regions in active editor', badge: 'Editor', run: () => { const cm = typeof getActiveEditorInstance === 'function' ? getActiveEditorInstance() : null; if (cm && typeof cm.foldAll === 'function') cm.foldAll(); } },
     { id: 'cmd:unfold-all', title: 'Editor: Unfold All Blocks', subtitle: 'Expand all folded regions in active editor', badge: 'Editor', run: () => { const cm = typeof getActiveEditorInstance === 'function' ? getActiveEditorInstance() : null; if (cm && typeof cm.unfoldAll === 'function') cm.unfoldAll(); } },

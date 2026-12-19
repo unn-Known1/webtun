@@ -266,6 +266,11 @@ See [the architecture guide](docs/SYSTEM_ARCHITECTURE_AND_DESIGN_PRINCIPLES.md) 
 
 ## Changelog
 
+### v2.4.7
+- **Trash recovery & Undo** — deleted files/folders (including batch delete) move to a 7-day server-side Trash instead of permanent removal; Undo toasts cover delete, rename, and copy/move paste. Trash overlay supports restore, restore-as-copy when the original path is occupied, permanent delete, and empty (disabled when empty), with a sidebar trash badge and an “Open Trash” command palette action.
+- **UI/UX & accessibility fixes** — added missing aria labels for icon-only controls/inputs, synced the palette shortcut label/title with pass-Ctrl+K mode, fixed coarse-pointer 44px hit targets so they no longer collide with header/mobile-key chrome, and made Security quick-jump chips move focus and expose `aria-current`.
+- **Safety & feedback hardening** — SSH once-key dismiss is confirm-gated across close/Esc/backdrop and copy only marks the key saved after clipboard success; action toasts (Undo) still render when banners are off and are protected from toast-cap eviction; pending-PIN banner wording now matches the actual session/device approval model.
+
 ### v2.4.6
 - **Notification Center, Preferences & Terminal Alerts** — added live search, type filter chips (Errors, Warnings, Success), and quick preferences tray (sound alerts, toast banners, desktop alerts) to the Notification Center drawer; fixed shared `AudioContext` reuse, backdrop inert handling, and unread badge sync; added terminal OSC 9 / OSC 777 notification dispatch and background tab process-exit alerts.
 - **Dependencies & Codebase Maintenance** — updated runtime, dev, and override dependencies to latest versions and cleaned up obsolete audit/review artifacts and inline reference comments.

@@ -1249,6 +1249,22 @@ document.querySelector('#term-ctx-menu .ctx-submenu-wrap > .ctx-item').addEventL
 // ═══════════════════════════════════════════════════════
 // CONTEXT MENU KEYBOARD NAVIGATION
 // ═══════════════════════════════════════════════════════
+document.querySelector('#ctx-menu .ctx-submenu-wrap > .ctx-item')?.addEventListener('click', e => {
+  e.stopPropagation();
+  const wrap = e.currentTarget.closest('.ctx-submenu-wrap');
+  wrap.classList.toggle('open');
+  e.currentTarget.setAttribute('aria-expanded', wrap.classList.contains('open'));
+  if (wrap.classList.contains('open')) {
+    try {
+      const menu = document.getElementById('ctx-menu');
+      const rect = menu.getBoundingClientRect();
+      const vh = window.innerHeight, vw = window.innerWidth;
+      if (rect.bottom > vh - 8) menu.style.top = Math.max(8, vh - rect.height - 8) + 'px';
+      if (rect.right > vw - 8) menu.style.left = Math.max(8, vw - rect.width - 8) + 'px';
+    } catch {}
+  }
+});
+
 function setupCtxMenuKeyboard() {
   ['ctx-menu', 'term-ctx-menu'].forEach(id => {
     const menu = document.getElementById(id);
@@ -1335,6 +1351,7 @@ function showCtxMenu(e, file) {
   try { if (typeof hideAllCtxMenus === 'function') hideAllCtxMenus(); } catch {}
   ctxTarget = file;
   const menu = document.getElementById('ctx-menu');
+  menu.querySelectorAll('.ctx-submenu-wrap.open').forEach(el => { el.classList.remove('open'); el.querySelector(':scope > .ctx-item')?.setAttribute('aria-expanded', 'false'); });
   menu.style.display = 'block';
   document.getElementById('ctx-open').style.display = file.isDir || isImageFile(file.path) || isDocFile(file.path) ? '' : 'none';
   document.getElementById('ctx-edit').style.display = file.isDir ? 'none' : (!canOpenInEditor(file.path) ? 'none' : '');
@@ -1585,6 +1602,32 @@ let _conflictResolve = null;
 
 let _pasteBusy = false;
 
+async function undoPaste(entries, isCopy) {
+  let failed = 0;
+  try {
+    if (isCopy) {
+      for (const e of entries) { try { const r = await api(`/api/files?path=${encodeURIComponent(e.dest)}`, { method: 'DELETE' }); if (!r || !r.success) failed++; } catch { failed++; } }
+    } else {
+      const byParent = new Map();
+      for (const e of entries) {
+        const sep = e.src.includes('\\') && !e.src.includes('/') ? '\\' : '/';
+        const parent = e.src.slice(0, e.src.lastIndexOf(sep) + 1);
+        if (!byParent.has(parent)) byParent.set(parent, []);
+        byParent.get(parent).push(e.dest);
+      }
+      for (const [parent, dests] of byParent) {
+        try {
+          const r = await api('/api/files/batch-move', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sources: dests, destination: parent, conflict: 'skip' }) });
+          const results = (r && Array.isArray(r.results)) ? r.results : [];
+          failed += results.filter(x => !x.success).length || (results.length ? 0 : dests.length);
+        } catch { failed += dests.length; }
+      }
+    }
+  } catch { failed++; }
+  try { refreshFiles(); } catch {}
+  toast(failed ? `Undo finished with ${failed} failure(s)` : 'Undo complete', failed ? 'warning' : 'success');
+}
+
 async function pasteFile(destDir, conflictMode, resumeFrom) {
   if (!fsClipboard) return;
   const isResume = typeof resumeFrom === 'number';
@@ -1609,9 +1652,11 @@ async function pasteFile(destDir, conflictMode, resumeFrom) {
       // Skip slow preflight stat/dirSize round-trips — start the copy/move immediately.
       job = txCreate(kind, (isCopy ? 'Copy ' : 'Move ') + (allFiles.length === 1 ? allFiles[0].name : allFiles.length + ' items'), { filesTotal: allFiles.length });
       job._donePaths = new Set();
+      job._undoEntries = [];
       txRender(true);
     }
     if (!job._donePaths) job._donePaths = new Set();
+    if (!job._undoEntries) job._undoEntries = [];
     let succeeded = (isResume && job._ok) || 0;
     let failed = (isResume && job._failed) || 0;
     let bytesDone = (isResume && job._bytesDone) || 0;
@@ -1647,6 +1692,7 @@ async function pasteFile(destDir, conflictMode, resumeFrom) {
           if (res.success) {
             succeeded++;
             job._donePaths.add(res.path);
+            if (batchConflict !== 'keep_both') { const srcEntry = allFiles.find(f => f.path === res.path); job._undoEntries.push({ src: res.path, dest: joinPath(destDir, srcEntry ? srcEntry.name : String(res.path).split(/[\\/]/).pop()) }); }
           } else if (res.conflict) {
             const idxInAll = allFiles.findIndex(f => f.path === res.path);
             if (firstConflictIdx === -1 || (idxInAll >= 0 && idxInAll < firstConflictIdx)) {
@@ -1721,7 +1767,7 @@ async function pasteFile(destDir, conflictMode, resumeFrom) {
         return;
       }
       job._donePaths.add(file.path);
-      if (r.success) { succeeded++; bytesDone += file._size || 0; }
+      if (r.success) { succeeded++; bytesDone += file._size || 0; if (body.conflict !== 'keep_both') job._undoEntries.push({ src: file.path, dest }); }
       else failed++;
       job.filesDone = succeeded;
       job._ok = succeeded; job._failed = failed; job._bytesDone = bytesDone;
@@ -1729,16 +1775,17 @@ async function pasteFile(destDir, conflictMode, resumeFrom) {
       txTick(job, bytesDone);
     }
     job.abort = null;
+    const undoOpts = (!job.stopAfterCurrent && succeeded > 0 && Array.isArray(job._undoEntries) && job._undoEntries.length) ? { duration: 10000, action: { label: 'Undo', onClick: () => undoPaste(job._undoEntries.slice(), isCopy) } } : {};
     const opLabel = isCopy ? 'Pasted' : 'Moved';
     if (job.stopAfterCurrent) {
       txFinish(job, 'cancelled', succeeded ? succeeded + ' done' : '');
       toast('Stopped after ' + succeeded + ' item(s)', 'warning');
     } else if (failed === 0) {
       txFinish(job, 'done', opLabel + ' ' + succeeded + ' item(s)');
-      toast(opLabel + ` (${succeeded} item(s))`, 'success');
+      toast(opLabel + ` (${succeeded} item(s))`, 'success', undoOpts);
     }
     else if (succeeded === 0) { txFinish(job, 'error', opLabel + ' failed'); toast(opLabel + ' failed', 'error'); }
-    else { txFinish(job, 'error', `${opLabel} ${succeeded}, ${failed} failed`); toast(`${opLabel} ${succeeded}, ${failed} failed`, 'warning'); }
+    else { txFinish(job, 'error', `${opLabel} ${succeeded}, ${failed} failed`); toast(`${opLabel} ${succeeded}, ${failed} failed`, 'warning', undoOpts); }
     if (fsClipboard.action === 'cut' && !job.stopAfterCurrent) { fsClipboard = null; updatePasteUI(); mirrorClipboard(); }
     _conflictApplyAll = false;
     invalidateDirClientCache(destDir);
@@ -2049,17 +2096,118 @@ async function confirmRename() {
       if (panelPath) clearPreviewLiveReload();
       try { if (typeof saveTabState === 'function') saveTabState(); } catch {}
     } catch (e) { showFieldError('rename-error', 'Renamed on disk, but editor paths could not be updated. Keep your draft and reopen the file.'); console.warn('rename sync failed:', e); refreshFiles(); return; }
-    toast('Renamed', 'success'); refreshFiles(); closeOverlay('rename-overlay');
+    toast('Renamed', 'success', { duration: 10000, action: { label: 'Undo', onClick: async () => { renamePath = r.newPath || destination; const inp = document.getElementById('rename-input'); if (inp) inp.value = oldPath.split(/[\\/]/).pop(); await confirmRename(); } } }); refreshFiles(); closeOverlay('rename-overlay');
   }
   else showFieldError('rename-error', r.error || 'Rename failed');
   } finally { transaction.release(); setBtnBusy(document.getElementById('rename-ok-btn'), false); }
 }
 
+async function restoreTrashById(id, silent, opts) {
+  const body = { id };
+  if (opts && opts.asCopy) body.asCopy = true;
+  const r = await api('/api/files/trash/restore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (r && r.success) {
+    if (!silent) toast(r.restoredAsCopy ? 'Restored as a copy (original location was occupied)' : 'Restored', 'success');
+    refreshFiles();
+    refreshTrashCount();
+    return true;
+  }
+  if (r && r.status === 409 && !silent) return { conflict: true, id };
+  if (!silent) toast((r && r.error) || 'Restore failed', 'error');
+  return false;
+}
+function updateTrashBadge(n) {
+  const b = document.getElementById('trash-count');
+  if (b) { b.textContent = n > 99 ? '99+' : String(n); b.style.display = n > 0 ? '' : 'none'; }
+  const btn = document.getElementById('trash-btn');
+  if (btn) btn.setAttribute('aria-label', n > 0 ? `Trash (${n} item${n === 1 ? '' : 's'})` : 'Trash');
+}
+async function refreshTrashCount() {
+  try { const r = await api('/api/files/trash'); updateTrashBadge((r && Array.isArray(r.entries)) ? r.entries.length : 0); } catch {}
+}
+
+async function refreshTrash() {
+  const list = document.getElementById('trash-list');
+  if (!list) return;
+  list.textContent = '';
+  let entries = [];
+  try { const r = await api('/api/files/trash'); entries = (r && Array.isArray(r.entries)) ? r.entries : []; }
+  catch { entries = []; }
+  updateTrashBadge(entries.length);
+  const emptyBtn = document.getElementById('empty-trash-btn');
+  if (emptyBtn) emptyBtn.disabled = entries.length === 0;
+  if (!entries.length) {
+    const d = document.createElement('div');
+    d.className = 'settings-help';
+    d.textContent = 'Trash is empty.';
+    list.appendChild(d);
+    return;
+  }
+  for (const e of entries) {
+    const row = document.createElement('div');
+    row.className = 'trash-row';
+    const meta = document.createElement('div');
+    meta.className = 'trash-meta';
+    const nm = document.createElement('div');
+    nm.className = 'trash-name';
+    nm.textContent = e.name || '';
+    const sub = document.createElement('div');
+    sub.className = 'trash-path';
+    sub.textContent = `${e.path || ''} · ${e.deletedAt ? new Date(e.deletedAt).toLocaleString() : ''}`;
+    meta.appendChild(nm); meta.appendChild(sub);
+    const restoreBtn = document.createElement('button');
+    restoreBtn.type = 'button';
+    restoreBtn.className = 'btn btn-ghost btn-compact';
+    restoreBtn.textContent = 'Restore';
+    restoreBtn.dataset.action = 'restore-trash';
+    restoreBtn.dataset.trashId = e.id;
+    const purgeBtn = document.createElement('button');
+    purgeBtn.type = 'button';
+    purgeBtn.className = 'btn btn-ghost btn-compact trash-purge';
+    purgeBtn.textContent = 'Delete permanently';
+    purgeBtn.setAttribute('aria-label', `Permanently delete ${e.name || 'item'}`);
+    purgeBtn.dataset.action = 'purge-trash';
+    purgeBtn.dataset.trashId = e.id;
+    row.appendChild(meta); row.appendChild(restoreBtn); row.appendChild(purgeBtn);
+    list.appendChild(row);
+  }
+}
+async function restoreTrashEntry(el) {
+  const id = el && el.dataset.trashId;
+  const res = await restoreTrashById(id);
+  if (res && res.conflict) {
+    const ok = await confirmDialog({ title: 'Original location is occupied', message: 'A file or folder already exists at the original location. Restore this item as a copy next to it instead?', okText: 'Restore as copy', cancelText: 'Cancel' });
+    if (!ok) return;
+    const r2 = await restoreTrashById(id, false, { asCopy: true });
+    if (r2 === true) await refreshTrash();
+    return;
+  }
+  if (res === true) await refreshTrash();
+}
+function openTrash() { openOverlay('trash-overlay'); return refreshTrash(); }
+async function purgeTrash(id) {
+  const ok = await confirmDialog({ title: 'Delete permanently?', message: 'This item will be permanently deleted from Trash. This cannot be undone.', okText: 'Delete permanently', danger: true });
+  if (!ok) return;
+  const r = await api('/api/files/trash/purge', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) });
+  if (r && r.success) { toast('Permanently deleted', 'success'); await refreshTrash(); }
+  else toast((r && r.error) || 'Delete failed', 'error');
+}
+async function emptyTrash() {
+  const ok = await confirmDialog({ title: 'Empty trash?', message: 'All items in Trash will be permanently deleted. This cannot be undone.', okText: 'Empty trash', danger: true });
+  if (!ok) return;
+  const r = await api('/api/files/trash/empty', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+  if (r && r.success) { toast('Trash emptied', 'success'); await refreshTrash(); }
+  else toast((r && r.error) || 'Empty failed', 'error');
+}
+
 async function deleteFile(file) {
-  const ok = await confirmDialog({ title: 'Delete', message: `Delete "${file.name}"?${file.isDir ? '\n\nThis will delete the entire directory.' : ''}`, okText: 'Delete', danger: true });
+  const ok = await confirmDialog({ title: 'Delete', message: `Delete "${file.name}"?${file.isDir ? '\n\nThis deletes the entire directory and its contents.' : ''}\n\nIt will be moved to Trash (recoverable for 7 days), not permanently deleted.`, okText: 'Move to Trash', danger: true });
   if (!ok) return;
   const r = await api(`/api/files?path=${encodeURIComponent(file.path)}`, { method: 'DELETE' });
-  if (r.success) { toast('Deleted', 'success'); refreshFiles(); }
+  if (r.success) {
+    const opts = (r.trashed && r.trashId) ? { duration: 10000, action: { label: 'Undo', onClick: () => restoreTrashById(r.trashId) } } : {};
+    toast(r.trashed ? 'Moved to Trash' : 'Deleted', 'success', opts); refreshFiles(); refreshTrashCount();
+  }
   else toast(r.error, 'error');
 }
 
@@ -2358,7 +2506,7 @@ function exitSelectMode() {
 async function deleteSelected() {
   if (!selectedFiles.length) return;
   const targets = [...selectedFiles];
-  const msg = `Delete ${targets.length} item${targets.length > 1 ? 's' : ''}?`;
+  const msg = `Delete ${targets.length} item${targets.length > 1 ? 's' : ''}?\n\nMoved to Trash instead of permanently deleted — restore within 7 days from Trash.`;
   const ok = await confirmDialog({ title: 'Delete', message: msg, okText: 'Delete', danger: true });
   if (!ok) return;
   // One batch call instead of N concurrent DELETEs (rate-limiter friendly).
@@ -2379,11 +2527,14 @@ async function deleteSelected() {
       }
     });
     const done = targets.length - failed;
-    if (failed === 0) toast('Deleted', 'success');
-    else if (done > 0) toast(`Deleted ${done} item(s), ${failed} failed`, 'warning');
+    const trashIds = results.filter(res => res.success && res.trashId).map(res => res.trashId);
+    const undoOpts = trashIds.length ? { duration: 10000, action: { label: 'Undo', onClick: async () => { let rf = 0; for (const tid of trashIds) { if (!await restoreTrashById(tid, true)) rf++; } toast(rf ? `Undo finished with ${rf} failure(s)` : 'Undo complete', rf ? 'warning' : 'success'); } } } : {};
+    if (failed === 0) toast(trashIds.length === done ? 'Deleted — moved to Trash' : 'Deleted', 'success', undoOpts);
+    else if (done > 0) toast(`Deleted ${done} item(s), ${failed} failed`, 'warning', undoOpts);
   }
   clearSelection();
   refreshFiles();
+  refreshTrashCount();
 }
 
 async function downloadSelected() {
@@ -2633,6 +2784,11 @@ uiActions.register("click", {
     exitSelectMode();
   },
   "delete-selected": function (event) { return deleteSelected(); },
+  "open-trash": function (event) { return openTrash(); },
+  "restore-trash": function (event) { return restoreTrashEntry(this); },
+  "purge-trash": function (event) { return purgeTrash(this.dataset.trashId); },
+  "empty-trash": function (event) { return emptyTrash(); },
+  "close-trash-overlay": function (event) { return closeOverlay('trash-overlay'); },
   "download-selected": function (event) { return downloadSelected(); },
   "clear-selection": function (event) { return clearSelection(); },
   "exit-file-select-mode": function () {

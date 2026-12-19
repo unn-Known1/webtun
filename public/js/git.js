@@ -14,6 +14,7 @@ let gitOpen = (() => { try { const v = safeStorage.getItem('wt-git-open'); retur
 function toggleGitPanel() {
   gitOpen = !gitOpen;
   document.getElementById('git-panel').classList.toggle('open', gitOpen);
+  try { const gh = document.getElementById('git-header-toggle'); if (gh) gh.setAttribute('aria-expanded', String(gitOpen)); } catch (e) {}
   try { safeStorage.setItem('wt-git-open', gitOpen); } catch(e) { console.warn(e); }
   if (gitOpen && gitRepo && gitRoot) refreshGitPanel(currentPath, true);
 }
@@ -57,6 +58,7 @@ function applyGitStatusUI(section, st) {
   document.getElementById('git-panel').style.display = '';
   document.getElementById('git-init-row').style.display = 'none';
   document.getElementById('git-panel').classList.toggle('open', gitOpen);
+  try { const gh = document.getElementById('git-header-toggle'); if (gh) gh.setAttribute('aria-expanded', String(gitOpen)); } catch (e) {}
   const sync = [];
   if (st.ahead > 0) sync.push('↑' + st.ahead);
   if (st.behind > 0) sync.push('↓' + st.behind);
@@ -299,7 +301,7 @@ const gitAbs = (rel) => {
 };
 async function gitDiscardFile(rel) {
   if (!gitRoot) return;
-  const ok = await confirmDialog({ title: 'Discard changes?', message: 'Revert "' + rel + '" to HEAD? Staged changes are kept.', okText: 'Discard', danger: true });
+  const ok = await confirmDialog({ title: 'Discard changes?', message: 'Revert "' + rel + '" to HEAD? Staged changes are kept. This cannot be undone.', okText: 'Discard', danger: true });
   if (!ok) return;
   const r = await api('/api/git/discard', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: gitRoot, files: [rel] }) });
   if (!r || r.error) { toast((r && r.error) || 'Discard failed', 'error'); return; }

@@ -538,7 +538,7 @@ app.get('/api/home', checkPin, (req, res) => {
 });
 
 const { registerFileRoutes } = require('./lib/server/files');
-registerFileRoutes({ app, checkPin, requireRole, isViewerReq, rateLimiter, readRateLimiter, writeRateLimiter, searchRateLimiter, paths, auth, workspaceRoot: WORKSPACE_ROOT, allowFullFs: ALLOW_FULL_FS, fileWatcher });
+registerFileRoutes({ app, checkPin, requireRole, isViewerReq, rateLimiter, readRateLimiter, writeRateLimiter, searchRateLimiter, paths, auth, dataDir: DATA_DIR, workspaceRoot: WORKSPACE_ROOT, allowFullFs: ALLOW_FULL_FS, fileWatcher });
 
 const { createHistoryService } = require('./lib/server/history');
 const historyService = createHistoryService({

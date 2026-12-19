@@ -104,7 +104,7 @@
   --icon-sm: 12px;  /* dense toolbars, list affordances */
   --icon-md: 14px;  /* tab bar, action buttons, key bar */
   --icon-lg: 16px;  /* header / window chrome */
-  --fs-micro: 10px;   /* badges, counts, tiny metadata */
+  --fs-micro: 11px;   /* badges, counts, tiny metadata */
   --fs-meta: 11px;    /* secondary metadata */
   --fs-ui: 12px;      /* controls, table rows */
   --fs-body: 13px;    /* base body copy (also html/body) */
@@ -148,9 +148,9 @@
   --accent2: #3f3f46;
   --green: #15803d;
   --red: #b91c1c;
-  --yellow: #a16207;
+  --yellow: #854d0e; /* 5.9:1 on --bg3 (was #a16207 at 4.48:1) */
   --cyan: #0e7490;
-  --amber: #a16207;
+  --amber: #854d0e;
   --shadow-color: rgba(9, 9, 11, 0.08);
 }
 [data-theme="catppuccin-latte"] {
@@ -1320,7 +1320,7 @@ body.datasaver #transfers-btn.has-active .tx-up, body.datasaver #transfers-btn.h
    made the tab brighter than the terminal content it was meant to frame. */
 .tab.active { background: var(--bg); color: var(--accent); border-color: var(--border); border-bottom: none; box-shadow: inset 0 2px 0 var(--accent); }
 .tab.active .tab-title, .tab.preview-tab.active .tab-title, .tab.file-tab.active .tab-title { color: var(--fg); }
-.tab-close { width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; border-radius: 4px; color: var(--fg2); opacity: 0; flex-shrink: 0; transition: opacity var(--transition-fast), background var(--transition-fast), color var(--transition-fast), transform var(--transition-fast); }
+.tab-close { width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; border-radius: 4px; color: var(--fg2); opacity: 0.55; flex-shrink: 0; transition: opacity var(--transition-fast), background var(--transition-fast), color var(--transition-fast), transform var(--transition-fast); }
 .tab:hover .tab-close, .tab.active .tab-close, .tab:focus-within .tab-close { opacity: 0.75; }
 .tab-close:hover { opacity: 1; background: color-mix(in srgb, var(--red) 22%, var(--bg4)); color: var(--red); transform: scale(1.08); }
 @media (pointer: coarse) { .tab .tab-close { opacity: 0.75; } }
@@ -2286,7 +2286,7 @@ kbd { display: inline-block; padding: 1px 6px; font-family: var(--font); font-si
 #git-header {
   display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-height: 32px;
   padding: 6px 12px; font-size: var(--fs-ui); font-weight: 500; color: var(--fg2);
-  border-bottom: 1px solid var(--border); flex-shrink: 0; cursor: pointer;
+  border-bottom: 1px solid var(--border); flex-shrink: 0;
 }
 #git-header:hover { color: var(--fg); }
 #git-sync { color: var(--accent); white-space: nowrap; font-weight: 700; }
@@ -4209,7 +4209,7 @@ kbd { display: inline-block; padding: 1px 6px; font-family: var(--font); font-si
 #terminals.tiles-mode .preview-bar .preview-auto { font-size: var(--fs-micro); }
 #terminals.tiles-mode .preview-width { height: 22px; font-size: var(--fs-micro); }
 /* Enhancement (G3): strip badges mirrored onto tile headers. */
-.term-tile-header .tth-pin { font-size: 10px; line-height: 1; flex-shrink: 0; }
+.term-tile-header .tth-pin { font-size: 11px; line-height: 1; flex-shrink: 0; }
 .term-tile-header.has-activity .tth-dot { background: var(--green); box-shadow: 0 0 5px var(--green); }
 .term-tile-header.has-bell .tth-dot { background: var(--amber); box-shadow: 0 0 5px var(--amber); }
 .term-tile-header.is-exited .tth-name { opacity: 0.55; }
@@ -4247,7 +4247,7 @@ kbd { display: inline-block; padding: 1px 6px; font-family: var(--font); font-si
 }
 .term-tile-header .tth-menu:hover { background: var(--bg3); color: var(--fg); }
 .term-tile-header .tth-menu:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.term-tile-header .tth-nobc { font-size: 10px; line-height: 1; flex-shrink: 0; color: var(--amber); }
+.term-tile-header .tth-nobc { font-size: 11px; line-height: 1; flex-shrink: 0; color: var(--amber); }
 #tile-menu {
   position: fixed;
   z-index: 100;
@@ -4460,7 +4460,7 @@ kbd { display: inline-block; padding: 1px 6px; font-family: var(--font); font-si
   display: inline-block;
   margin-left: 6px;
   padding: 1px 6px;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   border-radius: 3px;
   background: var(--bg3);
@@ -4487,7 +4487,7 @@ kbd { display: inline-block; padding: 1px 6px; font-family: var(--font); font-si
 }
 .palette-chip:hover { color: var(--fg); border-color: var(--accent); }
 .palette-badge {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   padding: 2px 6px;
   border-radius: 3px;
@@ -4563,7 +4563,7 @@ kbd { display: inline-block; padding: 1px 6px; font-family: var(--font); font-si
 .svc-detail { font-size: 11px; color: var(--fg2); margin-top: 2px; word-break: break-word; }
 .svc-actions { display: flex; gap: 4px; flex-shrink: 0; flex-wrap: wrap; }
 .svc-badge {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   padding: 1px 6px;
   border-radius: 3px;
@@ -4868,7 +4868,7 @@ body.role-viewer #editor-save-btn {
   background: var(--bg2);
   border: 1px solid var(--border);
   color: var(--fg3);
-  font-size: 10px;
+  font-size: 11px;
   padding: 1px 5px;
   border-radius: var(--radius-sm);
 }
@@ -5195,7 +5195,7 @@ body.role-viewer #editor-save-btn {
   white-space: nowrap;
 }
 .rail-snip-meta {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--fg3);
   font-variant-numeric: tabular-nums;
 }
@@ -5901,7 +5901,7 @@ body.role-viewer #editor-save-btn {
 }
 .sys-hist-sub {
   font-family: var(--font);
-  font-size: 10px;
+  font-size: 11px;
   color: var(--fg3);
   white-space: nowrap;
   overflow: hidden;
@@ -6036,7 +6036,7 @@ body.role-viewer #editor-save-btn {
 .lp-spark-wrap { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .lp-spark-ranges { display: flex; gap: 4px; }
 .lp-spark-range {
-  font-size: 10px;
+  font-size: 11px;
   font-family: var(--font);
   padding: 2px 7px;
   border-radius: 4px;
@@ -6058,7 +6058,7 @@ body.role-viewer #editor-save-btn {
 .lp-check-done { font-size: 11px; color: var(--green); }
 
 .editor-sibling-dirty {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   padding: 2px 6px;
   border-radius: 4px;
@@ -6100,7 +6100,7 @@ body.role-viewer #editor-save-btn {
   font-size: 12px;
 }
 .diag-row:hover { background: var(--bg3); }
-.diag-sev { font-family: var(--font); font-size: 10px; font-weight: 700; padding: 1px 4px; border-radius: 3px; }
+.diag-sev { font-family: var(--font); font-size: 11px; font-weight: 700; padding: 1px 4px; border-radius: 3px; }
 .diag-row.err .diag-sev { background: color-mix(in srgb, var(--red) 20%, transparent); color: var(--red); }
 .diag-row.warn .diag-sev { background: color-mix(in srgb, var(--amber, #e5a50a) 20%, transparent); color: var(--amber, #e5a50a); }
 .diag-msg { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -6165,3 +6165,59 @@ body.role-viewer #editor-save-btn {
   overflow-y: auto;
 }
 
+
+/* Critique fixes: coarse-pointer hit areas, security sub-nav, cup/git-header focus, trash rows */
+@media (pointer: coarse) {
+  /* Grow headers/key bar to fit 44px controls instead of overflowing fixed chrome. */
+  :root { --mobilekey-h: 44px; }
+  #header {
+    height: auto;
+    min-height: calc(44px + env(safe-area-inset-top, 0px));
+  }
+  #header .icon-btn,
+  #header .keep-awake {
+    width: 44px; height: 44px; min-width: 44px; min-height: 44px;
+  }
+  .mkey { min-height: 44px; height: 44px; }
+  /* Tab bar is 36px; expand tap target without changing layout. */
+  .tab-nav-btn,
+  #new-tab-btn,
+  .tab-close {
+    position: relative;
+  }
+  .tab-nav-btn::after,
+  #new-tab-btn::after,
+  .tab-close::after {
+    content: '';
+    position: absolute;
+    top: 50%; left: 50%;
+    width: max(100%, 44px); height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+  }
+  .sec-subnav .btn,
+  .trash-row .btn,
+  .doc-toolbar .icon-btn {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+@media (max-width: 768px) and (orientation: landscape) and (pointer: coarse) {
+  :root { --mobilekey-h: 44px; }
+  #header { height: auto; min-height: calc(44px + env(safe-area-inset-top, 0px)); }
+  #mobile-keys, #mkey-ctrl-row, #mkey-sel-row { height: auto; min-height: calc(44px + env(safe-area-inset-bottom, 0px)); }
+  .mkey { height: 38px; min-height: 38px; }
+}
+.sec-subnav { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+.sec-subnav .btn { flex: 0 0 auto; }
+.sec-subnav .btn[aria-current="true"] { color: var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+#sess-cup-num:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#git-header-toggle { display: inline-flex; align-items: center; gap: 6px; background: none; border: none; color: inherit; font: inherit; cursor: pointer; padding: 0; }
+#git-header-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.trash-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); margin-top: 6px; background: var(--bg2); }
+.trash-row .trash-meta { flex: 1; min-width: 0; }
+.trash-row .trash-name { font-weight: 600; overflow-wrap: anywhere; }
+.trash-row .trash-path { color: var(--fg2); font-size: var(--fs-meta); font-family: var(--font); overflow-wrap: anywhere; }
+.trash-row .trash-purge { color: var(--red); }
+.trash-row .trash-purge:hover { background: color-mix(in srgb, var(--red) 12%, transparent); }
+
+.toast-action { font-weight: 700; color: var(--accent); }

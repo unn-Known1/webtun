@@ -146,10 +146,28 @@ function openOverlay(id) {
 function closeOverlay(id) {
   const overlay = document.getElementById(id);
   if (!overlay) return;
+  if (id === 'ssh-overlay' && typeof dismissSshOnce === 'function') {
+    const box = document.getElementById('ssh-once');
+    const showingKey = box && box.style.display !== 'none' && typeof _sshOnceSaved !== 'undefined' && !_sshOnceSaved;
+    if (showingKey) {
+      // Unsaved one-time key: confirm before closing (Esc / backdrop / X all route here).
+      Promise.resolve(dismissSshOnce()).then(ok => { if (ok) closeOverlayNow('ssh-overlay'); }).catch(() => {});
+      return;
+    }
+  }
+  closeOverlayNow(id);
+}
+function closeOverlayNow(id) {
+  const overlay = document.getElementById(id);
+  if (!overlay) return;
   overlay.classList.remove('open');
   syncOverlayBackground();
-  if (id === 'ssh-overlay' && typeof dismissSshOnce === 'function') {
-    try { dismissSshOnce(); } catch {}
+  if (id === 'ssh-overlay') {
+    const box = document.getElementById('ssh-once');
+    const ta = document.getElementById('ssh-once-key');
+    if (ta) ta.value = '';
+    if (box) box.style.display = 'none';
+    if (typeof _sshOnceSaved !== 'undefined') _sshOnceSaved = false;
   }
   if (id === 'service-logs-overlay' && typeof stopServiceLogStream === 'function') {
     try { stopServiceLogStream(); } catch {}
@@ -461,6 +479,7 @@ function sendDesktopNotification(msg, type) {
 }
 
 function toast(msg, type = 'info', opts = {}) {
+  const hasAction = !!(opts.action && opts.action.label && typeof opts.action.onClick === 'function');
   // Option to skip logging into Notification Center drawer for internal status popups
   if (opts.log !== false) {
     try { logNotification(msg, type); } catch {}
@@ -468,8 +487,9 @@ function toast(msg, type = 'info', opts = {}) {
   if (opts.sound !== false) playNotifSound(type);
   if (opts.desktop !== false) sendDesktopNotification(msg, type);
 
-  // Check if visual banners are disabled
-  if (getNotifPref('banners', true) === false) return null;
+  // Check if visual banners are disabled. Action toasts are still shown so
+  // recovery affordances (Undo) remain available even when banners are off.
+  if (getNotifPref('banners', true) === false && !hasAction) return null;
 
   const el = document.createElement('div');
   el.className = `toast ${type}`;
@@ -493,6 +513,16 @@ function toast(msg, type = 'info', opts = {}) {
   // Quick Action Buttons
   const actionsWrap = document.createElement('div');
   actionsWrap.className = 'toast-actions';
+
+  // Optional action button (e.g. Undo) — opts.action = { label, onClick }
+  if (hasAction) {
+    el.dataset.hasAction = '1';
+    const actBtn = document.createElement('button');
+    actBtn.className = 'toast-btn toast-action';
+    actBtn.textContent = opts.action.label;
+    actBtn.addEventListener('click', async (e) => { e.stopPropagation(); try { el.remove(); } catch {} try { await opts.action.onClick(); } catch {} });
+    actionsWrap.appendChild(actBtn);
+  }
 
   // Copy button
   const copyBtn = document.createElement('button');
@@ -529,7 +559,7 @@ function toast(msg, type = 'info', opts = {}) {
   el.appendChild(actionsWrap);
 
   // Animated Progress Countdown Bar
-  const duration = type === 'error' ? 6500 : 3500;
+  const duration = opts.duration || (type === 'error' ? 6500 : 3500);
   const progress = document.createElement('div');
   progress.className = 'toast-progress';
   progress.style.animationDuration = `${duration}ms`;
@@ -542,10 +572,13 @@ function toast(msg, type = 'info', opts = {}) {
   if (!container) return el;
   container.appendChild(el);
 
-  // Cap at 4 toasts
+  // Cap at 4 toasts. Prefer evicting non-error, non-action toasts so Undo
+  // affordances survive bursts; only evict an action toast as a last resort.
   while (container.children.length > 4) {
     const kids = [...container.children];
-    const victim = kids.find(k => !k.classList.contains('error') && k !== el) || kids.find(k => k !== el);
+    const victim = kids.find(k => !k.classList.contains('error') && k.dataset.hasAction !== '1' && k !== el)
+      || kids.find(k => !k.classList.contains('error') && k !== el)
+      || kids.find(k => k !== el);
     if (!victim) break;
     victim.remove();
   }

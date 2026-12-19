@@ -51,7 +51,7 @@ async function changePin() {
   // Fresh sessions need a second session's approval while others exist —
   // the change pends instead of applying. Nothing rotated yet.
   if (r.pending) {
-    toast('Approval needed — approve from another signed-in tab within 60s', 'warning');
+    toast('Approval needed — a different signed-in session (not just another tab) must approve within 60s', 'warning');
     try { refreshSessions(); } catch {}
     return;
   }
@@ -102,6 +102,7 @@ async function updateSessionCupCount() {
     if (n > 0) {
       num.textContent = n > 9 ? '9+' : String(n);
       num.style.display = '';
+      num.setAttribute('aria-label', n === 1 ? '1 active login session — open Security to review' : `${n} active login sessions — open Security to review`);
       // Merged with the wake-lock title in syncKeepAwakeUI (dataset, not a
       // direct title write — last writer used to win and erase the other).
       try {
@@ -138,6 +139,12 @@ async function updateSessionCupCount() {
       try { e.stopPropagation(); } catch {}
       try { if (typeof openSecurityReview === 'function') openSecurityReview(); } catch {}
     }, true);
+    num.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      try { e.preventDefault(); } catch {}
+      try { e.stopPropagation(); } catch {}
+      try { if (typeof openSecurityReview === 'function') openSecurityReview(); } catch {}
+    });
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire, { once: true });
   else wire();
@@ -173,7 +180,7 @@ async function refreshSessions() {
     const t = document.createElement('div');
     t.style.cssText = 'margin-bottom:6px';
     t.textContent = r.pending.mine
-      ? 'Your PIN change is awaiting approval from another signed-in tab.'
+      ? 'Your PIN change is awaiting approval from another signed-in session/device.'
       : `PIN change requested by ${r.pending.device || 'unknown device'} (${r.pending.ip || 'unknown IP'}).`;
     banner.appendChild(t);
     if (!r.pending.mine) {
@@ -649,10 +656,12 @@ async function stopTunnelById(id) {
 }
 
 function copyText(text) {
-  navigator.clipboard.writeText(text).then(() => {
+  return navigator.clipboard.writeText(text).then(() => {
     toast('Copied', 'success');
+    return true;
   }).catch(() => {
     toast('Copy failed', 'error');
+    return false;
   });
 }
 // ── License (Pro / Team commercial keys) ──
@@ -1353,10 +1362,30 @@ async function deleteUser(id, username) {
   }
 }
 
+function securityAnchorGo(el) {
+  const targetId = (el && el.dataset.anchor) || '';
+  const t = document.getElementById(targetId);
+  if (!t) return;
+  if (t.tagName === 'DETAILS') t.open = true;
+  try {
+    const nav = el && el.closest('.sec-subnav');
+    if (nav) nav.querySelectorAll('[data-action="security-anchor"]').forEach(btn => {
+      if (btn === el) btn.setAttribute('aria-current', 'true'); else btn.removeAttribute('aria-current');
+    });
+  } catch {}
+  t.scrollIntoView({ block: 'start' });
+  try {
+    const heading = t.querySelector('summary, h2, h3, h4, button, [tabindex]') || t;
+    if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
+    heading.focus({ preventScroll: true });
+  } catch {}
+}
+
 // Declarative controls owned by this feature.
 uiActions.register("click", {
   "open-security-review": function (event) { return openSecurityReview(); },
   "change-pin": function (event) { return changePin(); },
+  "security-anchor": function (event) { return securityAnchorGo(this); },
   "refresh-license": function (event) { return refreshLicense(); },
   "save-license-key": function (event) { return saveLicenseKey(); },
   "remove-license-key": function (event) { return removeLicenseKey(); },

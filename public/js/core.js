@@ -349,7 +349,14 @@ function updatePaletteKbd() {
     if (!kbd) return;
     const ua = navigator.userAgent || '';
     const apple = /Mac|iPhone|iPad|iPod/i.test(ua) || (navigator.platform || '').toUpperCase().indexOf('MAC') >= 0;
-    kbd.textContent = apple ? '⌘K' : 'Ctrl K';
+    const pass = typeof settings !== 'undefined' && settings.passCtrlK === true;
+    kbd.textContent = apple ? (pass ? '⌘⇧K' : '⌘K') : (pass ? 'Ctrl Shift K' : 'Ctrl K');
+    const label = pass
+      ? 'Quick Search (Ctrl+Shift+K — Ctrl+K passes to the terminal)'
+      : 'Command Palette & Quick Search (Ctrl+K or Ctrl+P)';
+    kbd.title = pass ? 'Quick Search (Ctrl+Shift+K — Ctrl+K passes to the terminal)' : 'Quick Search';
+    const btn = kbd.closest('.header-palette-btn') || document.querySelector('[data-action="open-finder"]');
+    if (btn) { btn.setAttribute('aria-label', label); btn.title = label; }
   } catch {}
 }
 function isSessionToken(t) {

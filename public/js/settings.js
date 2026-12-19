@@ -154,6 +154,9 @@ function toggleSetting(k) {
   if (k === 'editorWrap') {
     try { if (typeof applyEditorWrap === 'function') applyEditorWrap(settings.editorWrap, false); } catch {}
   }
+  if (k === 'passCtrlK') {
+    try { updatePaletteKbd(); } catch {}
+  }
 }
 
 function applyGitSimple() {

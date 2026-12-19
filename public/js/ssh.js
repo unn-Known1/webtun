@@ -69,12 +69,23 @@ async function syncSshEnabledToServer() {
   try { await refreshSshStatus(); } catch {}
 }
 
-function closeSshPanel() {
-  try { dismissSshOnce(); } catch {}
+async function closeSshPanel() {
+  const box = document.getElementById('ssh-once');
+  const showingKey = box && box.style.display !== 'none' && !_sshOnceSaved;
+  if (showingKey) {
+    const ok = await dismissSshOnce();
+    if (!ok) return;
+  }
   closeOverlay('ssh-overlay');
 }
 
-function openSshSettings() {
+async function openSshSettings() {
+  const box = document.getElementById('ssh-once');
+  const showingKey = box && box.style.display !== 'none' && !_sshOnceSaved;
+  if (showingKey) {
+    const ok = await dismissSshOnce();
+    if (!ok) return;
+  }
   closeOverlay('ssh-overlay');
   setTimeout(() => { try { openSettings(); } catch {} }, 60);
 }
@@ -651,9 +662,11 @@ async function generateSshCredential() {
 
 // Show-once private key panel. The key lives only in this DOM node —
 // never localStorage, never re-fetchable. Dismiss clears it from memory.
+let _sshOnceSaved = false;
 function showSshOnce(cred) {
   const box = document.getElementById('ssh-once');
   if (!box) return;
+  _sshOnceSaved = false;
   box.style.display = '';
   const user = cred.username || ((_sshStatus && _sshStatus.user) || 'user');
   const port = Number.isInteger(cred.port) ? cred.port : sshEffectivePort(_sshStatus);
@@ -676,17 +689,26 @@ function showSshOnce(cred) {
   box.scrollIntoView({ block: 'nearest' });
 }
 
-function dismissSshOnce() {
+async function dismissSshOnce() {
+  if (!_sshOnceSaved) {
+    const ok = await confirmDialog({ title: 'Discard private key?', message: 'This private key will never be shown again. Unless you already saved a copy, discarding it locks you out of SSH with this key. Discard it anyway?', okText: 'Discard key', danger: true });
+    if (!ok) return false;
+  }
   const box = document.getElementById('ssh-once');
-  if (!box) return;
+  if (!box) return true;
   const ta = document.getElementById('ssh-once-key');
   if (ta) ta.value = '';
   box.style.display = 'none';
+  _sshOnceSaved = false;
+  return true;
 }
 
-function copySshOnceKey() {
+async function copySshOnceKey() {
   const ta = document.getElementById('ssh-once-key');
-  if (ta && ta.value) copyText(ta.value);
+  if (ta && ta.value) {
+    const ok = await copyText(ta.value);
+    if (ok) _sshOnceSaved = true;
+  }
 }
 
 function downloadSshOnceKey() {
@@ -701,6 +723,7 @@ function downloadSshOnceKey() {
     a.click();
     setTimeout(() => { try { URL.revokeObjectURL(a.href); } catch {} try { a.remove(); } catch {} }, 1000);
     toast('Key downloaded — set permissions (chmod 600) before use', 'info');
+    _sshOnceSaved = true;
   } catch {
     toast('Download failed — copy the key instead', 'error');
   }
