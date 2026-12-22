@@ -1,7 +1,11 @@
 # syntax=docker/dockerfile:1.7
 
+# Pin to an immutable digest in production builds:
+#   docker build --build-arg BASE_IMAGE=node:22-bookworm-slim@sha256:<verified-digest> .
+ARG BASE_IMAGE=node:22-bookworm-slim
+
 # ── Stage 1: Native build (node-pty) ──
-FROM node:22-bookworm-slim AS builder
+FROM ${BASE_IMAGE} AS builder
 WORKDIR /build
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -13,7 +17,7 @@ RUN npm ci --omit=dev --ignore-scripts \
     && npm rebuild node-pty
 
 # ── Stage 2: Minimal runtime ──
-FROM node:22-bookworm-slim AS runtime
+FROM ${BASE_IMAGE} AS runtime
 LABEL org.opencontainers.image.title="WebTun" \
       org.opencontainers.image.description="Self-hosted web terminal, file explorer, Git & Cloudflare Tunnel" \
       org.opencontainers.image.source="https://github.com/unn-Known1/webtun"

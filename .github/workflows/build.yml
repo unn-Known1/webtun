@@ -126,7 +126,7 @@ jobs:
               Remove-Item "Env:$name" -ErrorAction SilentlyContinue
             }
           }
-          for ($i=1; $i -le 5; $i++) {
+          for ($i=1; $i -le 3; $i++) {
             npx electron-builder --win --${{ matrix.arch }} --publish never
             if ($LASTEXITCODE -eq 0) { exit 0 }
             Write-Host "Attempt $i failed, waiting 15s..."
@@ -218,7 +218,7 @@ jobs:
 
       - name: Build Linux (${{ matrix.arch }})
         run: |
-          for i in 1 2 3 4 5; do
+          for i in 1 2 3; do
             npx electron-builder --linux --${{ matrix.arch }} --publish never && exit 0
             echo "Attempt $i failed, waiting 15s..."
             sleep 15
@@ -303,7 +303,7 @@ jobs:
           for v in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
             if [ -z "${!v:-}" ]; then unset "$v"; fi
           done
-          for i in 1 2 3 4 5; do
+          for i in 1 2 3; do
             npx electron-builder --mac --${{ matrix.arch }} --publish never && exit 0
             echo "Attempt $i failed, waiting 15s..."
             sleep 15
@@ -363,11 +363,10 @@ jobs:
     permissions:
       contents: read
       packages: write
-      id-token: write
-      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Note: pin docker/* actions below to verified commit SHAs before next release tag.
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
 
@@ -453,7 +452,7 @@ jobs:
           $exe = Get-ChildItem artifacts/*.exe | Where-Object { $_.Name -notlike '*Setup*' } | Select-Object -First 1
           if (-not $exe) { throw 'portable exe not found in artifacts' }
           $env:PORT = '39517'
-          $proc = Start-Process -FilePath $exe.FullName -ArgumentList '--no-sandbox' -PassThru
+          $proc = Start-Process -FilePath $exe.FullName -PassThru
           try {
             for ($i=0; $i -lt 60; $i++) {
               # Liveness only: HTTP 200 proves the app booted, whatever the

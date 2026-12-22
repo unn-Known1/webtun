@@ -536,7 +536,6 @@ async function gitCommit() {
 }
 async function gitPushPull(op, extraBody) {
   if (!gitRoot) return;
-  // Raw fetch with 90s timeout — api() caps at 30s, too short for big push/pull/fetch
   const btnId = op === 'push' ? 'git-push-btn' : op === 'pull' ? 'git-pull-btn' : 'git-fetch-btn';
   const btn = document.getElementById(btnId);
   setBtnBusy(btn, true);
@@ -546,19 +545,19 @@ async function gitPushPull(op, extraBody) {
       const sel = document.getElementById('git-pull-mode');
       if (sel && ['merge', 'rebase', 'ff-only'].includes(sel.value)) body.mode = sel.value;
     }
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 90000);
-    const resp = await fetch(`/api/git/${op}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-pin-token': authToken }, body: JSON.stringify(body), signal: ctrl.signal });
-    clearTimeout(t);
-    const j = await resp.json().catch(() => ({}));
-    if (!resp.ok || j.error) {
+    const j = await api(`/api/git/${op}`, { method: 'POST', timeout: 90000, body: JSON.stringify(body) });
+    if (!j || j.error) {
       const msg = (j && j.error) || (op + ' failed');
       // First push on a branch without upstream: offer to set it (explicit consent)
       if (op === 'push' && !(extraBody && extraBody.upstream) && /upstream|set-upstream|no upstream/i.test(msg)) {
         const ok = await confirmDialog({ title: 'No upstream branch', message: 'This branch has no upstream. Push and set upstream to origin?', okText: 'Push + set upstream' });
         if (ok) { setBtnBusy(btn, false); gitPushPull('push', { upstream: true }); return; }
       }
-      toast(msg, 'error');
+      if (j && j.code === 'GIT_AUTH_FAILED') {
+        toast('Git remote authentication failed: ' + msg, 'error');
+      } else {
+        toast(msg, 'error');
+      }
     } else {
       const tail = (j.output || '').trim().split('\n').pop() || '';
       const label = op === 'push' ? 'Pushed' : op === 'pull' ? 'Pulled' : 'Fetched';

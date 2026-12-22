@@ -31,7 +31,8 @@ function printHelp() {
   Options:
     --port, -p <port>     Port to listen on (default: 3000 or $PORT; --port=8080 also works)
     --host, -h <host>     Host to bind to (default: 0.0.0.0 or $HOST; --host=... also works)
-    --pin <pin>           PIN for authentication (default: $PIN)
+    --pin <pin>           PIN for authentication (default: $PIN; visible in ps, prefer --pin-file or PIN env)
+    --pin-file <path>     Read authentication PIN from file into env
     --tunnel, -t          Start a Cloudflare Tunnel for remote access
     --tunnel-token-file <path>  Read Cloudflare Named Tunnel token from file into env
     --ssh                 Enable SSH Access on startup
@@ -119,6 +120,7 @@ function parseArgs(argv) {
     } else if (arg === '--pin' && eqVal !== null) {
       // Explicit form — the only way to pass a PIN that starts with "-".
       // (splitEq above already stripped "=value", so no startsWith branch needed.)
+      console.warn('Warning: passing --pin on the command line exposes it in process listings; prefer --pin-file or PIN env var.');
       process.env.PIN = eqVal;
     } else if (arg === '--pin') {
       // Reject -led values outright: `--pin -tunnel` (a typo for --tunnel) used
@@ -129,8 +131,30 @@ function parseArgs(argv) {
         console.error('       For a PIN starting with "-", use --pin=<value> or set PIN=<value>.');
         process.exit(1);
       }
+      console.warn('Warning: passing --pin on the command line exposes it in process listings; prefer --pin-file or PIN env var.');
       process.env.PIN = next;
       i++;
+    } else if (arg === '--pin-file') {
+      const raw = eqVal !== null ? eqVal : ((!argv[i+1] || argv[i+1].startsWith('-')) ? null : argv[++i]);
+      if (!raw) {
+        console.error('Error: --pin-file requires a file path');
+        process.exit(1);
+      }
+      try {
+        const fs = require('fs');
+        if (process.platform !== 'win32') {
+          const st = fs.statSync(raw);
+          if (st.mode & 0o044) {
+            console.warn('Warning: --pin-file is readable by group/others (recommend chmod 600).');
+          }
+        }
+        const pin = fs.readFileSync(raw, 'utf8').trim();
+        if (!pin) throw new Error('PIN file is empty');
+        process.env.PIN = pin;
+      } catch (e) {
+        console.error('Error: failed to read --pin-file:', e.message);
+        process.exit(1);
+      }
     } else if (arg === '--tunnel' || arg === '-t') {
       opts.tunnel = true;
     } else if (arg === '--tunnel-token-file') {
@@ -217,6 +241,8 @@ async function startTunnel(port, host) {
     if (tunnelUrl) return;
     console.error('  Error: no public URL after 15s — cloudflared did not start a tunnel.');
     process.exitCode = 1;
+    try { proc.kill('SIGTERM'); } catch {}
+    killTunnelWin32(proc);
   }, 15000);
   if (urlTimer.unref) urlTimer.unref();
 
@@ -252,12 +278,19 @@ async function startTunnel(port, host) {
     try { clearTimeout(urlTimer); } catch {}
   });
 
+  let stopping = false;
   const stop = () => {
+    if (stopping) return;
+    stopping = true;
+    try { clearTimeout(urlTimer); } catch {}
     try { proc.kill('SIGTERM'); } catch {}
     killTunnelWin32(proc);
-    // Preserve a failure recorded earlier (tunnel URL timeout, non-zero
-    // cloudflared exit) instead of always reporting success.
-    process.exit(process.exitCode || 0);
+    const done = () => process.exit(process.exitCode || 0);
+    if (proc.exitCode !== null || proc.killed) {
+      return done();
+    }
+    proc.once('exit', done);
+    setTimeout(done, 1500).unref();
   };
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);

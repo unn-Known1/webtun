@@ -284,10 +284,20 @@ function connectWebSocket(tab, isReconnect = false) {
     const isCopyTarget = !targets || targets.includes('c') || targets.includes('p') || targets.includes('s');
     const b64 = parts.slice(1).join(';');
     if (b64) {
-      // SET clipboard — always honored (a program can only overwrite,
-      // never read). UTF-8 safe, so emoji/CJK are no longer dropped.
+      // SET clipboard — opt-in (Settings → Terminal) and bounded to 64 KB
+      // decoded (~88 KB base64) so untrusted terminal output cannot silently
+      // overwrite the clipboard or stall the browser tab.
+      if (!settings.clipboardWrite) {
+        if (!tab._clipWriteHintShown) {
+          tab._clipWriteHintShown = true;
+          try { toast('A program asked to write your clipboard — enable "Allow terminal clipboard write" in Settings', 'warning'); } catch {}
+        }
+        return;
+      }
+      if (b64.length > 88000) return;
       try {
         const decoded = b64ToUtf8(b64);
+        if (decoded.length > 65536) return;
         if (isCopyTarget) {
           navigator.clipboard.writeText(decoded).then(() => {
             const now = Date.now();
@@ -473,7 +483,8 @@ function connectWebSocket(tab, isReconnect = false) {
               } else if (code === '9') {
                 // OSC 9: iTerm2/ConEmu desktop notification (\x1b]9;Message\x07)
                 if (value && typeof toast === 'function') {
-                  toast(value, 'info');
+                  const tag = tab.title || 'Term';
+                  toast(`[${tag}] ${value}`, 'info');
                 }
               } else if (code === '777') {
                 // OSC 777: rxvt-unicode notification (\x1b]777;notify;Title;Message\x07)
@@ -481,7 +492,8 @@ function connectWebSocket(tab, isReconnect = false) {
                 if (parts[0] === 'notify' && typeof toast === 'function') {
                   const title = parts[1] || '';
                   const msg = parts.slice(2).join(';') || title || 'Notification';
-                  toast(title && msg !== title ? `${title}: ${msg}` : msg, 'info');
+                  const tag = tab.title || 'Term';
+                  toast(`[${tag}] ${title && msg !== title ? `${title}: ${msg}` : msg}`, 'info');
                 }
               } else {
                 // OSC 0/1/2 (window/icon titles) and anything else we do not
@@ -2536,8 +2548,10 @@ function applyMobileKeyBarState(opts) {
   if (selRow) selRow.style.display = showSel ? 'flex' : 'none';
   const ctrlBtn = document.getElementById('ctrl-toggle-btn');
   if (ctrlBtn) ctrlBtn.style.background = _ctrlRowOpen && allowed ? 'var(--accent)' : '';
+  const keysShown = !!(mk && mk.style.display !== 'none');
   const tc = document.getElementById('toast-container');
-  if (tc) tc.classList.toggle('keys-hidden', !(mk && mk.style.display !== 'none'));
+  if (tc) tc.classList.toggle('keys-hidden', !keysShown);
+  document.documentElement.classList.toggle('mobile-keys-visible', keysShown && !mk.classList.contains('keyboard-docked'));
   updateModifierButtons();
 }
 

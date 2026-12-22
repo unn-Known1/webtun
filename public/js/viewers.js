@@ -45,22 +45,11 @@ function isOfficeFile(path) { return isOfficeDocx(path) || isOfficeXlsx(path); }
 function isLegacyOfficeFile(path) { return /\.(doc|dot|docm|dotm|xls|xlt|xlsm|xlsb|xlam|ppt|pot|pps|pptm|potm|ppsm|ppsx|odt|ods|odp|rtf)$/i.test(path); }
 function isDocFile(path) { return isPdfFile(path) || isEpubFile(path) || isOfficeFile(path) || isMediaFile(path); }
 
-// ── Doc preview dynamic loader ──
-function loadScript(src) {
-  return new Promise((resolve, reject) => {
-    if (document.querySelector(`script[src="${src}"]`)) return resolve();
-    const s = document.createElement('script');
-    s.src = src;
-    s.async = true;
-    s.onload = () => resolve();
-    s.onerror = () => reject(new Error('Failed to load ' + src));
-    document.head.appendChild(s);
-  });
-}
+// ── Doc preview dynamic loader (uses shared loadScript from core.js) ──
 async function loadPdfJs() {
   if (window.pdfjsLib) return;
   // pdf.js v2 UMD global is pdfjsLib
-  await loadScript('https://cdn.jsdelivr.net/npm/pdfjs-dist@2.16.105/build/pdf.min.js');
+  await loadScript('https://cdn.jsdelivr.net/npm/pdfjs-dist@2.16.105/build/pdf.min.js', { crossOrigin: 'anonymous' });
   const lib = window.pdfjsLib || window['pdfjs-dist/build/pdf'];
   if (!lib) throw new Error('PDF.js not found');
   window.pdfjsLib = lib;
@@ -70,8 +59,8 @@ async function loadPdfJs() {
 }
 async function loadEpubJs() {
   if (window.ePub) return;
-  await loadScript('https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js');
-  await loadScript('https://cdn.jsdelivr.net/npm/epubjs@0.3.93/dist/epub.min.js');
+  await loadScript('https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js', { crossOrigin: 'anonymous' });
+  await loadScript('https://cdn.jsdelivr.net/npm/epubjs@0.3.93/dist/epub.min.js', { crossOrigin: 'anonymous' });
   if (!window.ePub && !window.EPUBJS) throw new Error('EPUB.js not found');
   if (!window.ePub && window.EPUBJS) window.ePub = window.EPUBJS;
 }
@@ -757,12 +746,12 @@ let _officePath = '';
 let _officeGen = 0;
 async function loadMammoth() {
   if (window.mammoth) return;
-  await loadScript('https://cdn.jsdelivr.net/npm/mammoth@1/mammoth.browser.min.js');
+  await loadScript('https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js', { crossOrigin: 'anonymous' });
   if (!window.mammoth) throw new Error('mammoth not found');
 }
 async function loadSheetJs() {
   if (window.XLSX) return;
-  await loadScript('https://cdn.jsdelivr.net/npm/xlsx@0/dist/xlsx.full.min.js');
+  await loadScript('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js', { crossOrigin: 'anonymous' });
   if (!window.XLSX) throw new Error('SheetJS not found');
 }
 async function openOfficeViewer(path) {

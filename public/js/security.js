@@ -67,7 +67,12 @@ async function changePin() {
       const lr = await fetch('/api/auth', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pin: next, device: clientDeviceLabel() })
+        body: JSON.stringify({
+          pin: next,
+          device: clientDeviceLabel(),
+          deviceId: typeof getOrCreateDeviceId === 'function' ? getOrCreateDeviceId() : undefined,
+          remember: !!(typeof getSafeToken === 'function' && getSafeToken()),
+        })
       }).then(r => r.json());
       if (lr && lr.success && lr.token) {
         authToken = lr.token;
@@ -106,19 +111,14 @@ async function updateSessionCupCount() {
       // Merged with the wake-lock title in syncKeepAwakeUI (dataset, not a
       // direct title write — last writer used to win and erase the other).
       try {
-        const label = num.parentElement?.closest('label');
+        const label = num.closest('label');
         if (label) {
           label.dataset.sessSuffix = n === 1 ? ' — 1 active login session' : ` — ${n} active login sessions`;
           label.title = (settings.keepAwake ? 'Keep Screen Awake — ON (screen stays on)' : 'Keep Screen Awake') + label.dataset.sessSuffix;
         }
-        // The number itself is the Security-review affordance (click opens it):
+        // The badge itself is the Security-review affordance (click opens it):
         // give it its own tooltip instead of bloating the toggle's.
-        const svg = num.parentElement;
-        if (svg) {
-          let t = svg.querySelector('title');
-          if (!t) { t = document.createElementNS('http://www.w3.org/2000/svg', 'title'); svg.insertBefore(t, svg.firstChild); }
-          t.textContent = n === 1 ? '1 active login session — open Security to review' : `${n} active login sessions — open Security to review`;
-        }
+        num.title = n === 1 ? '1 active login session — open Security to review' : `${n} active login sessions — open Security to review`;
       } catch {}
     } else {
       num.style.display = 'none';
@@ -747,12 +747,12 @@ async function saveLicenseKey() {
   }
 }
 async function removeLicenseKey() {
-  let ok = true;
+  let ok = false;
   try {
     if (typeof confirmDialog === 'function') {
       ok = await confirmDialog({ title: 'Remove license?', message: 'This server returns to Free limits (2 tunnels, 3 devices). Continue?', okText: 'Remove license', danger: true });
     }
-  } catch { ok = true; }
+  } catch { ok = false; }
   if (!ok) return;
   const r = await api('/api/license', { method: 'DELETE' });
   if (r && !r.error) { toast('License removed — Free plan', 'info'); refreshLicense(); }

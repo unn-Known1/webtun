@@ -1,4 +1,4 @@
-const CACHE = 'webtun-v69';
+const CACHE = 'webtun-v74';
 const PRECACHE = [
   '/',
   '/index.html',
@@ -201,7 +201,7 @@ function offlineFallback(request) {
   </div>
   <h1>You're offline</h1>
   <p>WebTun needs a connection to reach your server. Reconnect and try again.</p>
-  <button type="button" onclick="location.reload()">Retry</button>
+  <a href="" style="display:inline-block;padding:8px 16px;border-radius:6px;background:#7aa2f7;color:#1a1b26;text-decoration:none;font-weight:600">Retry</a>
 </body></html>`, { status: 503, headers: { 'Content-Type': 'text/html' } });
     }
   } catch {}

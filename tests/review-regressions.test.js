@@ -22,16 +22,42 @@ test('Electron ready starts the child server and opens a window; a second instan
     let ready, forks = 0, loaded = '';
     const app = { requestSingleInstanceLock: () => lock, on() {}, quit() {}, whenReady: () => ({ then(fn) { ready = fn; } }) };
     const child = new EventEmitter(); child.stdout = new EventEmitter(); child.stderr = new EventEmitter();
+    let openHandler = null;
+    const navHandlers = [];
     const electron = { app, ipcMain: { handle() {} }, crashReporter: { start() {} }, dialog: { showErrorBox(_title, text) { throw Error(text); } },
       Menu: { buildFromTemplate: v => v, setApplicationMenu() {} },
-      BrowserWindow: class { loadURL(url) { loaded = url; } on() {} } };
+      BrowserWindow: class {
+        constructor() {
+          this.webContents = {
+            setWindowOpenHandler(fn) { openHandler = fn; },
+            on(evt, fn) { if (evt === 'will-navigate') navHandlers.push(fn); },
+          };
+        }
+        loadURL(url) { loaded = url; }
+        on() {}
+      } };
     load('electron/main.js', { electron, 'electron-squirrel-startup': false,
       child_process: { fork: () => { forks++; return child; } },
       net: { createServer: () => { const server = new EventEmitter(); server.listen = () => queueMicrotask(() => server.emit('listening')); server.close = cb => cb?.(); return server; } },
       http: { get: (_url, callback) => { queueMicrotask(() => callback({ statusCode: 200, resume() {} })); return { setTimeout() {}, on() {} }; } },
     }, { setTimeout: fn => { queueMicrotask(fn); return { unref() {} }; } });
-    if (lock) { await ready(); assert.equal(forks, 1); assert.match(loaded, /^http:\/\/127\.0\.0\.1:\d+$/); }
-    else { assert.equal(ready, undefined); assert.equal(forks, 0); assert.equal(loaded, ''); }
+    if (lock) {
+      await ready();
+      assert.equal(forks, 1);
+      assert.match(loaded, /^http:\/\/127\.0\.0\.1:\d+$/);
+      assert.equal(openHandler()?.action, 'deny');
+      assert.equal(navHandlers.length, 1);
+      let blocked = false;
+      navHandlers[0]({ preventDefault() { blocked = true; } }, 'https://evil.example/');
+      assert.equal(blocked, true);
+      blocked = false;
+      navHandlers[0]({ preventDefault() { blocked = true; } }, loaded + '/app');
+      assert.equal(blocked, false);
+    } else {
+      assert.equal(ready, undefined);
+      assert.equal(forks, 0);
+      assert.equal(loaded, '');
+    }
   }
 });
 

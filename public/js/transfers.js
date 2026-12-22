@@ -338,6 +338,15 @@ async function uploadFileList(items) {
                 reject(new Error('Upload failed (bad server response)'));
               }
             } else {
+              if (xhr.status === 401) {
+                cancelled = true;
+                for (const other of activeXhrs) { try { other.abort(); } catch {} }
+                if (typeof storeSessionToken === 'function') storeSessionToken('');
+                if (typeof authToken !== 'undefined') authToken = '';
+                if (typeof showPinScreen === 'function') showPinScreen();
+                reject(new Error('Unauthorized'));
+                return;
+              }
               const error = new Error(`HTTP ${xhr.status}`);
               if (xhr.status === 429) error.retryAfter = Math.min(60, Math.max(1, Number(xhr.getResponseHeader('Retry-After')) || 10));
               reject(error);

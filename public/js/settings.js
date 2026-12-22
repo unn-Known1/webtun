@@ -24,6 +24,7 @@ function loadSettings() {
       if (typeof s.gitSimple === 'boolean') settings.gitSimple = s.gitSimple;
       if (typeof s.sshEnabled === 'boolean') settings.sshEnabled = s.sshEnabled;
       if (typeof s.clipboardRead === 'boolean') settings.clipboardRead = s.clipboardRead;
+      if (typeof s.clipboardWrite === 'boolean') settings.clipboardWrite = s.clipboardWrite;
       if (typeof s.passCtrlK === 'boolean') settings.passCtrlK = s.passCtrlK;
       if (typeof s.termRightClick === 'boolean') settings.termRightClick = s.termRightClick;
       if (typeof s.autostart === 'boolean') settings.autostart = s.autostart;
@@ -44,7 +45,7 @@ function loadSettings() {
   if (curEl) curEl.value = settings.cursor;
   const tsEl = document.getElementById('s-tabsize');
   if (tsEl) tsEl.value = String(settings.tabSize || 2);
-  syncToggle('blink'); syncToggle('bell'); syncToggle('clipboardRead'); syncToggle('passCtrlK'); syncToggle('mobilekeys'); syncToggle('confirmclose'); syncToggle('datasaver'); syncToggle('termRightClick'); syncToggle('screensaver'); syncToggle('gitEnabled'); syncToggle('gitSimple'); syncToggle('sshEnabled'); syncToggle('editorWrap');
+  syncToggle('blink'); syncToggle('bell'); syncToggle('clipboardRead'); syncToggle('clipboardWrite'); syncToggle('passCtrlK'); syncToggle('mobilekeys'); syncToggle('confirmclose'); syncToggle('datasaver'); syncToggle('termRightClick'); syncToggle('screensaver'); syncToggle('gitEnabled'); syncToggle('gitSimple'); syncToggle('sshEnabled'); syncToggle('editorWrap');
   try { if (typeof applyEditorWrap === 'function') applyEditorWrap(settings.editorWrap, false); } catch {}
   try { if (typeof applyTabSize === 'function') applyTabSize(settings.tabSize || 2, false); } catch {}
   try { if (typeof applyGitEnabled === 'function') applyGitEnabled(); } catch {}
@@ -81,6 +82,7 @@ const DEFAULT_SETTINGS = {
   screensaver: false, screensaverMin: 5, gitEnabled: true, gitSimple: true, sshEnabled: false,
   editorWrap: false, tabSize: 2,
   clipboardRead: false, // off: OSC 52 GET (program reads your clipboard) needs consent
+  clipboardWrite: false, // off: OSC 52 SET (program writes your clipboard) needs consent
   passCtrlK: false // when true: Ctrl+K passes to terminal/TUI apps; Ctrl+Shift+K opens Finder
 };
 
@@ -1317,6 +1319,10 @@ function syncKeepAwakeUI() {
     // lives on the cup number itself (it is the part that opens Security).
     label.title = suffix ? base + ' · ' + suffix.replace(/^ — /, '').replace(/ \(open Security to review\)$/, '') : base;
   }
+  const mmBtn = document.getElementById('mm-keep-awake-btn');
+  const mmLbl = document.getElementById('mm-keep-awake-label');
+  if (mmBtn) mmBtn.setAttribute('aria-checked', settings.keepAwake ? 'true' : 'false');
+  if (mmLbl) mmLbl.textContent = settings.keepAwake ? 'Keep Screen Awake: On' : 'Keep Screen Awake';
 }
 
 document.addEventListener('visibilitychange', async () => {
@@ -1350,6 +1356,7 @@ uiActions.register("click", {
   "toggle-setting-editorwrap": function (event) { return toggleSetting('editorWrap'); },
   "toggle-setting-bell": function (event) { return toggleSetting('bell'); },
   "toggle-setting-clipboardread": function (event) { return toggleSetting('clipboardRead'); },
+  "toggle-setting-clipboardwrite": function (event) { return toggleSetting('clipboardWrite'); },
   "toggle-setting-termrightclick": function (event) { return toggleSetting('termRightClick'); },
   "toggle-setting-passctrlk": function (event) { return toggleSetting('passCtrlK'); },
   "toggle-setting-mobilekeys": function (event) { return toggleSetting('mobilekeys'); },
@@ -1368,6 +1375,8 @@ uiActions.register("click", {
   "close-more-menu-6": function (event) { closeMoreMenu();toggleCmdLib(); },
   "close-more-menu-7": function (event) { closeMoreMenu();openSshPanel(); },
   "close-more-menu-8": function (event) { closeMoreMenu();openShortcuts(); },
+  "close-more-menu-find": function (event) { closeMoreMenu();if (typeof toggleTermSearch === 'function') return toggleTermSearch(); },
+  "toggle-keep-awake-mobile": function (event) { closeMoreMenu();return toggleKeepAwake(!settings.keepAwake); },
   "rail-select": function (event) { return selectRailPane(this.dataset.rail); },
   "select-settings-category": function (event) { return selectSettingsCategory(this.dataset.settingsCat); },
   "toggle-tab-more-menu": function (event) { return toggleTabMoreMenu(event); },
@@ -1379,6 +1388,7 @@ uiActions.register("keydown", {
   "toggle-setting-editorwrap": function (event) { if(event.key===' '||event.key==='Enter'){event.preventDefault();toggleSetting('editorWrap')}; },
   "toggle-setting-bell": function (event) { if(event.key===' '||event.key==='Enter'){event.preventDefault();toggleSetting('bell')}; },
   "toggle-setting-clipboardread": function (event) { if(event.key===' '||event.key==='Enter'){event.preventDefault();toggleSetting('clipboardRead')}; },
+  "toggle-setting-clipboardwrite": function (event) { if(event.key===' '||event.key==='Enter'){event.preventDefault();toggleSetting('clipboardWrite')}; },
   "toggle-setting-termrightclick": function (event) { if(event.key===' '||event.key==='Enter'){event.preventDefault();toggleSetting('termRightClick')}; },
   "toggle-setting-passctrlk": function (event) { if(event.key===' '||event.key==='Enter'){event.preventDefault();toggleSetting('passCtrlK')}; },
   "toggle-setting-mobilekeys": function (event) { if(event.key===' '||event.key==='Enter'){event.preventDefault();toggleSetting('mobilekeys')}; },

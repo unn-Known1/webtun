@@ -7,11 +7,13 @@
     'theme', 'fontSize', 'font', 'cursor', 'blink', 'scrollback', 'bell',
     'mobilekeys', 'confirmclose', 'datasaver', 'keepAwake', 'termRightClick',
     'screensaver', 'screensaverMin', 'gitEnabled', 'gitSimple', 'editorWrap',
-    'tabSize', 'clipboardRead', 'passCtrlK',
+    'tabSize', 'clipboardRead', 'clipboardWrite', 'passCtrlK',
   ];
 
   // Map<path, Set<senderTabUid>> for files currently dirty in sibling browser tabs/windows.
   const siblingDirty = new Map();
+  // Paths this tab itself marked dirty so pagehide never clears another tab's flags.
+  const myDirtyPaths = new Set();
   let bc = null;
 
   function post(type, payload) {
@@ -123,10 +125,10 @@
 
   window.addEventListener('pagehide', () => {
     try {
-      for (const [p] of siblingDirty) {
-        // Clear any dirty flags we broadcasted on teardown
+      for (const p of myDirtyPaths) {
         post('dirty-file', { path: p, dirty: false });
       }
+      myDirtyPaths.clear();
       if (typeof panelState !== 'undefined' && panelState?.path) {
         post('dirty-file', { path: panelState.path, dirty: false });
       }
@@ -152,6 +154,8 @@
     },
     broadcastDirtyFile(path, dirty) {
       if (!path) return;
+      if (dirty) myDirtyPaths.add(path);
+      else myDirtyPaths.delete(path);
       post('dirty-file', { path, dirty: !!dirty });
     },
     isDirtyInSiblingTab(path) {

@@ -127,15 +127,31 @@ function _openHostTarget(url, newWin) {
   }
 }
 
+function _isCleartextRemoteUrl(url) {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== 'http:') return false;
+    const h = (u.hostname || '').toLowerCase();
+    return h !== 'localhost' && h !== '127.0.0.1' && h !== '::1' && h !== '[::1]';
+  } catch {
+    return false;
+  }
+}
+
 async function unlockRemoteHost(el) {
   const id = el && el.dataset ? el.dataset.id : '';
   const host = savedHosts.find(h => h.id === id);
   if (!host || !/^https?:\/\//i.test(host.url)) return;
+  const cleartextWarn = _isCleartextRemoteUrl(host.url)
+    ? '\n\nWarning: This host uses unencrypted HTTP. Your PIN or token will be sent in cleartext.'
+    : '';
   const pin = await confirmDialog({
     title: `Unlock ${host.name}`,
-    message: 'Enter this remote host\'s PIN or session token. It stays in browser memory only and clears when you close or lock this tab.',
+    message: 'Enter this remote host\'s PIN or session token. It stays in browser memory only and clears when you close or lock this tab.' + cleartextWarn,
     okText: 'Unlock',
     prompt: true,
+    inputType: 'password',
+    autocomplete: 'off',
     placeholder: 'PIN or 64-char session token',
   });
   if (!pin || !String(pin).trim()) return;
@@ -283,7 +299,11 @@ async function addHostEntry() {
   if (urlEl) urlEl.value = '';
   renderHostsList();
   renderLpHosts();
-  toast(`Added server "${name}"`, 'success');
+  if (_isCleartextRemoteUrl(url)) {
+    toast(`Added "${name}" — warning: unencrypted HTTP URL`, 'warning');
+  } else {
+    toast(`Added server "${name}"`, 'success');
+  }
   const added = savedHosts[savedHosts.length - 1];
   if (added) _probeOneHost(added);
 }

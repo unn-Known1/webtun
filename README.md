@@ -266,6 +266,11 @@ See [the architecture guide](docs/SYSTEM_ARCHITECTURE_AND_DESIGN_PRINCIPLES.md) 
 
 ## Changelog
 
+### v2.4.8
+- **Security & reliability hardening** — unified session, passkey, safe-device resume, and WebSocket auth/RBAC checks; tightened CSP and WebSocket origin rules (with `FRAME_ANCESTORS` support for embedded previews) and removed remaining inline handlers.
+- **Supply-chain, file, and network safety** — gated remote installer scripts and project-local ESLint execution, hardened SSRF/DNS checks on tunnels and host pings, switched state persistence to atomic temp-file writes, and added optimistic conflict checks on file saves.
+- **Frontend isolation & desktop hardening** — cleared open sockets and user-scoped caches on sign-out, added opt-in terminal clipboard write gating, masked remote host PIN prompts, guarded Electron window navigation, and tightened CLI/service-worker safety checks.
+
 ### v2.4.7
 - **Trash recovery & Undo** — deleted files/folders (including batch delete) move to a 7-day server-side Trash instead of permanent removal; Undo toasts cover delete, rename, and copy/move paste. Trash overlay supports restore, restore-as-copy when the original path is occupied, permanent delete, and empty (disabled when empty), with a sidebar trash badge and an “Open Trash” command palette action.
 - **UI/UX & accessibility fixes** — added missing aria labels for icon-only controls/inputs, synced the palette shortcut label/title with pass-Ctrl+K mode, fixed coarse-pointer 44px hit targets so they no longer collide with header/mobile-key chrome, and made Security quick-jump chips move focus and expose `aria-current`.

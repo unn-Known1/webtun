@@ -62,6 +62,25 @@ install_nodesource() {
     rm -f "$tmp"
     die "Downloaded setup script does not look like NodeSource's — refusing to run it as root"
   fi
+  if [ -n "${NODESOURCE_SHA256:-}" ]; then
+    local actual
+    if ! command -v sha256sum &>/dev/null; then
+      rm -f "$tmp"
+      die "NODESOURCE_SHA256 is set but sha256sum is missing — refusing to run script"
+    fi
+    actual="$(sha256sum "$tmp" | awk '{print $1}')"
+    if [ "$actual" != "$NODESOURCE_SHA256" ]; then
+      rm -f "$tmp"
+      die "NodeSource script SHA-256 mismatch (expected $NODESOURCE_SHA256, got $actual)"
+    fi
+  elif [ "${WEBTUN_AUTO_CONFIRM:-false}" != "true" ]; then
+    warn "About to run downloaded NodeSource setup script as root: $tmp"
+    IFS=$READ_IFS read -rp "  Proceed with NodeSource setup? [y/N]: " NS_OK
+    if [[ "$(echo "${NS_OK:-}" | tr '[:upper:]' '[:lower:]')" != "y" ]]; then
+      rm -f "$tmp"
+      die "Aborted. Install Node.js ≥18 manually from https://nodejs.org or set WEBTUN_AUTO_CONFIRM=true."
+    fi
+  fi
   info "Running NodeSource setup as root (adds their apt/dnf repository)…"
   if ! sudo -E bash "$tmp"; then
     rm -f "$tmp"
@@ -181,6 +200,10 @@ else
   
   IFS=$READ_IFS read -rp "  Port [3000]: " INPUT_PORT
   PORT="${INPUT_PORT:-3000}"
+  if ! [[ "$PORT" =~ ^[0-9]+$ ]] || [ "$PORT" -lt 1 ] || [ "$PORT" -gt 65535 ]; then
+    warn "Invalid port '$PORT' — using 3000"
+    PORT=3000
+  fi
 
   echo ""
   echo "  ${BOLD}PIN Protection${RESET}"
@@ -189,6 +212,9 @@ else
   echo ""
   IFS=$READ_IFS read -rsp "  PIN (hidden, press Enter for none): " INPUT_PIN
   echo ""
+  if [ -z "$INPUT_PIN" ]; then
+    warn "No PIN configured — anyone who can reach port $PORT gets shell access."
+  fi
 
   # Use printf with %s to avoid heredoc expansion (prevents $(cmd) execution)
   # The PIN is a secret: the default umask (022) left this file world-readable
@@ -416,7 +442,8 @@ fi
 # Narrow pkill to this dir to avoid killing other users' server.js
 # Whole seconds only: macOS /bin/sleep rejects fractional arguments, and with
 # `set -e` a `sleep 0.5` aborted the entire setup on Darwin.
-pkill -f "node.*$SCRIPT_DIR/server\.js" 2>/dev/null || true
+ESCAPED_DIR="$(printf '%s' "$SCRIPT_DIR" | sed 's/[][\.^$*+?(){}|]/\\&/g')"
+pkill -f "node.*${ESCAPED_DIR}/server\.js" 2>/dev/null || true
 sleep 1
 fi
 
@@ -453,9 +480,14 @@ if [ "$SYSTEMD_ACTIVE" = "true" ]; then
   SERVER_PID="systemd"
 elif [ "$USE_SYSTEMD" != "true" ]; then
   NODE_CMD="$(command -v node)"
-  nohup "$NODE_CMD" "$SCRIPT_DIR/server.js" >> "$LOG_FILE" 2>&1 &
-  SERVER_PID=$!
-  echo "$SERVER_PID" > "$SCRIPT_DIR/webtun.pid"
+  (
+    umask 077
+    nohup "$NODE_CMD" "$SCRIPT_DIR/server.js" >> "$LOG_FILE" 2>&1 &
+    SERVER_PID=$!
+    echo "$SERVER_PID" > "$SCRIPT_DIR/webtun.pid"
+  )
+  SERVER_PID="$(cat "$SCRIPT_DIR/webtun.pid" 2>/dev/null || echo "")"
+  chmod 600 "$LOG_FILE" 2>/dev/null || true
 else
   SERVER_PID="systemd"
 fi
@@ -515,12 +547,16 @@ fi
 # ── Cloudflare Tunnel ──────────────────────────────────────────
 if command -v cloudflared &>/dev/null; then
   echo ""
-  IFS=$READ_IFS read -rp "  Start Cloudflare Tunnel for remote access? [Y/n]: " START_TUNNEL
-  if [[ "$(echo "$START_TUNNEL" | tr '[:upper:]' '[:lower:]')" != "n" ]]; then
+  IFS=$READ_IFS read -rp "  Start Cloudflare Tunnel for remote access? [y/N]: " START_TUNNEL
+  if [[ "$(echo "${START_TUNNEL:-}" | tr '[:upper:]' '[:lower:]')" == "y" ]]; then
     # Start tunnel in background, suppress output
     TUNNEL_LOG="$SCRIPT_DIR/cloudflared.log"
     rm -f "$TUNNEL_LOG"
-    nohup cloudflared tunnel --url "http://localhost:$PORT" > "$TUNNEL_LOG" 2>&1 &
+    (
+      umask 077
+      nohup cloudflared tunnel --url "http://localhost:$PORT" > "$TUNNEL_LOG" 2>&1 &
+    )
+    chmod 600 "$TUNNEL_LOG" 2>/dev/null || true
 
     echo ""
     echo "  ${BOLD}Starting Cloudflare Tunnel...${RESET}"

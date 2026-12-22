@@ -48,7 +48,7 @@ async function resetSettings() {
   document.getElementById('s-screensaver-min').value = settings.screensaverMin;
   const tsEl = document.getElementById('s-tabsize');
   if (tsEl) tsEl.value = String(settings.tabSize || 2);
-  syncToggle('blink'); syncToggle('bell'); syncToggle('clipboardRead'); syncToggle('passCtrlK'); syncToggle('mobilekeys'); syncToggle('confirmclose'); syncToggle('datasaver'); syncToggle('termRightClick'); syncToggle('screensaver'); syncToggle('gitEnabled'); syncToggle('gitSimple'); syncToggle('sshEnabled'); syncToggle('autostart'); syncToggle('editorWrap');
+  syncToggle('blink'); syncToggle('bell'); syncToggle('clipboardRead'); syncToggle('clipboardWrite'); syncToggle('passCtrlK'); syncToggle('mobilekeys'); syncToggle('confirmclose'); syncToggle('datasaver'); syncToggle('termRightClick'); syncToggle('screensaver'); syncToggle('gitEnabled'); syncToggle('gitSimple'); syncToggle('sshEnabled'); syncToggle('autostart'); syncToggle('editorWrap');
   try { if (typeof applyEditorWrap === 'function') applyEditorWrap(settings.editorWrap, false); } catch {}
   try { if (typeof applyTabSize === 'function') applyTabSize(settings.tabSize || 2, false); } catch {}
   try { if (typeof applySshEnabled === 'function') applySshEnabled(); } catch {}
@@ -116,8 +116,10 @@ function openShortcuts() {
 function openOverlay(id) {
   const overlay = document.getElementById(id);
   if (!overlay) return;
-  lastFocusedElement = document.activeElement;
-  _focusStack.push(document.activeElement);
+  if (!overlay.classList.contains('open')) {
+    lastFocusedElement = document.activeElement;
+    _focusStack.push(document.activeElement);
+  }
   overlay.classList.add('open');
   syncOverlayBackground();
   overlay.setAttribute('role', 'dialog');
@@ -224,11 +226,11 @@ function removeFocusTrap() {
 
 let _confirmState = null;
 let _confirmQueue = [];
-function confirmDialog({ title = 'Confirm', message = '', okText = 'OK', cancelText = 'Cancel', danger = false, prompt = false, defaultValue = '', placeholder = '' } = {}) {
+function confirmDialog({ title = 'Confirm', message = '', okText = 'OK', cancelText = 'Cancel', danger = false, prompt = false, defaultValue = '', placeholder = '', inputType = 'text', autocomplete = '' } = {}) {
   return new Promise(resolve => {
     if (_confirmState) {
       // Queue second dialog until first settles (fixes race U51)
-      _confirmQueue.push({ title, message, okText, cancelText, danger, prompt, defaultValue, placeholder, resolve });
+      _confirmQueue.push({ title, message, okText, cancelText, danger, prompt, defaultValue, placeholder, inputType, autocomplete, resolve });
       return;
     }
     const ov = document.getElementById('confirm-overlay');
@@ -242,6 +244,8 @@ function confirmDialog({ title = 'Confirm', message = '', okText = 'OK', cancelT
     msgEl.textContent = message;
     if (promptInput) {
       promptInput.style.display = prompt ? '' : 'none';
+      promptInput.type = prompt ? (inputType || 'text') : 'text';
+      promptInput.autocomplete = prompt ? String(autocomplete || '') : '';
       promptInput.value = prompt ? String(defaultValue ?? '') : '';
       promptInput.placeholder = prompt ? String(placeholder || '') : '';
     }
@@ -256,7 +260,11 @@ function confirmDialog({ title = 'Confirm', message = '', okText = 'OK', cancelT
       if (settled) return;
       settled = true;
       _confirmState = null;
-      if (promptInput) promptInput.style.display = 'none';
+      if (promptInput) {
+        promptInput.style.display = 'none';
+        promptInput.type = 'text';
+        promptInput.autocomplete = '';
+      }
       ov.classList.remove('open');
       syncOverlayBackground();
       ov.removeEventListener('keydown', onKey);

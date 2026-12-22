@@ -14,7 +14,7 @@ if (!process.env.UV_THREADPOOL_SIZE) {
 function loadEnvFile(envPath) {
   try {
     const envContent = require('fs').readFileSync(envPath, 'utf8');
-    envContent.split('\n').forEach(line => {
+    envContent.split(/\r?\n/).forEach(line => {
       const trimmed = line.trim();
       if (!trimmed || trimmed.startsWith('#')) return;
       // Tolerate `export PIN=…`: the persister already rewrites such lines, so
@@ -25,8 +25,11 @@ function loadEnvFile(envPath) {
       if (idx === -1) return;
       const key = stmt.slice(0, idx).trim();
       let val = stmt.slice(idx + 1).trim();
-      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      if ((val.startsWith('"') && val.endsWith('"') && val.length >= 2) || (val.startsWith("'") && val.endsWith("'") && val.length >= 2)) {
         val = val.slice(1, -1);
+      } else {
+        const hashIdx = val.search(/\s+#/);
+        if (hashIdx !== -1) val = val.slice(0, hashIdx).trim();
       }
       if (!(key in process.env)) process.env[key] = val;
     });
@@ -96,25 +99,27 @@ function createRateLimiter(opts) {
   return (req, res, next) => {
     if (opts.skipWhenNoPin && !auth.pin) return next();
     const now = Date.now();
-    // Use Express req.ip which respects trust proxy; for non-auth buckets,
-    // also scope by authenticated token hash when present so multi-device
-    // Cloudflare Tunnel clients (sharing 127.0.0.1) do not starve each other.
+    // Key authenticated buckets only on verified tokens so random fake tokens
+    // cannot bypass rate limiting or evict legitimate users' buckets.
     let key = req.ip || req.socket.remoteAddress || 'default';
     if (opts.perToken) {
       const tok = req.headers['x-pin-token'] || (req.query && req.query.token);
-      if (typeof tok === 'string' && tok.length >= 8) {
-        key = 't:' + crypto.createHash('sha256').update(tok).digest('hex').slice(0, 16);
+      if (typeof tok === 'string' && tok.length >= 8 && typeof auth !== 'undefined' && auth && typeof auth.isKnownAuthToken === 'function' && auth.isKnownAuthToken(tok.trim())) {
+        key = 't:' + crypto.createHash('sha256').update(tok.trim()).digest('hex').slice(0, 16);
       }
-    }
-    if (windows.size > 10000) {
-      const firstKey = windows.keys().next().value;
-      if (firstKey !== undefined) windows.delete(firstKey);
     }
     let win = windows.get(key);
     if (!win || now > win.resetAt) {
+      if (!win && windows.size >= 10000) {
+        const firstKey = windows.keys().next().value;
+        if (firstKey !== undefined) windows.delete(firstKey);
+      }
       win = { count: 0, resetAt: now + (opts.windowMs || 10000) };
-      windows.set(key, win);
+    } else {
+      // LRU refresh so active legitimate clients aren't evicted before stale ones
+      windows.delete(key);
     }
+    windows.set(key, win);
     win.count++;
     if (win.count > (opts.limit || 10)) {
       try { res.setHeader('Retry-After', String(Math.max(1, Math.ceil((win.resetAt - now) / 1000)))); } catch {}
@@ -198,7 +203,20 @@ app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-  res.setHeader('Content-Security-Policy', "default-src 'self'; connect-src 'self' https://cdn.jsdelivr.net https://*.trycloudflare.com wss: blob:; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net blob:; style-src 'self' https://cdn.jsdelivr.net https://fonts.googleapis.com 'unsafe-inline'; font-src 'self' data: https://fonts.gstatic.com https://fonts.googleapis.com; img-src 'self' data: blob:; frame-src 'self' blob:; child-src 'self' blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; frame-ancestors *;");
+  const reqPath = typeof req.path === 'string' ? req.path.replace(/\/+$/, '') || '/' : '';
+  const allowInlineScript = reqPath === '/docs' || reqPath === '/docs.html' || reqPath === '/billing-success.html';
+  const scriptSrc = allowInlineScript
+    ? "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net blob:;"
+    : "script-src 'self' https://cdn.jsdelivr.net blob:;";
+  const rawFrameAncestors = String(process.env.FRAME_ANCESTORS || '').trim();
+  const isManagedPreview = Boolean(process.env.K_SERVICE && process.env.APP_URL && process.env.NG_ALLOWED_HOSTS);
+  const appFrameAncestors = rawFrameAncestors
+    ? `frame-ancestors 'self' ${rawFrameAncestors.split(/[\s,]+/).filter(Boolean).join(' ')};`
+    : isManagedPreview
+      ? "frame-ancestors 'self' https://*.google.com https://*.googleusercontent.com;"
+      : "frame-ancestors 'self';";
+  const frameAncestors = allowInlineScript ? "frame-ancestors 'none';" : appFrameAncestors;
+  res.setHeader('Content-Security-Policy', `default-src 'self'; connect-src 'self' https://cdn.jsdelivr.net https://*.trycloudflare.com wss: blob:; ${scriptSrc} style-src 'self' https://cdn.jsdelivr.net https://fonts.googleapis.com 'unsafe-inline'; font-src 'self' data: https://fonts.gstatic.com https://fonts.googleapis.com; img-src 'self' data: blob:; frame-src 'self' blob:; child-src 'self' blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; ${frameAncestors}`);
   // HSTS only when the request really arrived over TLS (directly or via a
   // TLS-terminating reverse proxy). Sending it on plain HTTP is ignored by
   // browsers anyway, and a LAN-only install has no TLS to pin.
@@ -267,6 +285,19 @@ app.use((req, res, next) => {
   let decided = false;
   let compress = false;
   let stream = null;
+  let ended = false;
+  let drained = true;
+
+  function cleanupStream() {
+    if (stream && !stream.destroyed) {
+      try { stream.destroy(); } catch {}
+    }
+    stream = null;
+  }
+
+  res.on('close', () => {
+    if (!ended) cleanupStream();
+  });
 
   function decide(chunk) {
     if (decided) return;
@@ -288,26 +319,51 @@ app.use((req, res, next) => {
       try { res.append('Vary', 'Accept-Encoding'); } catch {}
       res.removeHeader('Content-Length');
       stream = useBr ? zlib.createBrotliCompress(BROTLI_FAST_OPTS) : zlib.createGzip(GZIP_FAST_OPTS);
-      stream.on('data', (c) => { try { origWrite(c); } catch {} });
-      stream.on('error', () => { try { origEnd(); } catch {} });
+      stream.on('data', (c) => {
+        try {
+          if (!origWrite(c)) {
+            drained = false;
+            if (stream) stream.pause();
+            res.once('drain', () => {
+              drained = true;
+              if (stream && !stream.destroyed) stream.resume();
+            });
+          }
+        } catch {
+          cleanupStream();
+        }
+      });
+      stream.on('error', () => {
+        cleanupStream();
+        if (!ended) { ended = true; try { origEnd(); } catch {} }
+      });
     }
   }
 
   res.write = function (chunk, encoding, cb) {
     decide(chunk);
     if (!compress || !stream) return origWrite(chunk, encoding, cb);
-    if (chunk) stream.write(chunk, encoding);
-    if (cb) process.nextTick(cb, true);
-    return true;
+    if (typeof encoding === 'function') { cb = encoding; encoding = undefined; }
+    const ok = chunk ? stream.write(chunk, encoding, cb) : true;
+    if (!ok && cb && !chunk) process.nextTick(cb);
+    return ok && drained;
   };
 
   res.end = function (chunk, encoding, cb) {
+    if (typeof chunk === 'function') { cb = chunk; chunk = undefined; encoding = undefined; }
+    else if (typeof encoding === 'function') { cb = encoding; encoding = undefined; }
     decide(chunk);
-    if (!compress || !stream) return origEnd(chunk, encoding, cb);
-    const finish = () => { try { origEnd(); } catch {} if (cb) try { cb(); } catch {} };
-    if (chunk) stream.write(chunk, encoding);
-    stream.end();
-    stream.on('end', finish);
+    if (!compress || !stream) { ended = true; return origEnd(chunk, encoding, cb); }
+    const s = stream;
+    const finish = () => {
+      ended = true;
+      cleanupStream();
+      try { origEnd(); } catch {}
+      if (cb) try { cb(); } catch {}
+    };
+    s.once('end', finish);
+    if (chunk) s.write(chunk, encoding);
+    s.end();
   };
 
   next();
@@ -382,13 +438,21 @@ let _migrated = false;
 function migrateLegacyState() {
   if (_migrated) return;
   _migrated = true;
+  const _secretFiles = new Set(['.env', '.tunnels.json', '.ssh-state.json', '.trusted-devices.json', '.webauthn.json', '.users.json', 'license.json', 'pending-licenses.json', 'audit-log.json']);
   for (const _f of ['.env', '.cmdhist.json', '.tunnels.json', '.ssh-state.json', '.trusted-devices.json', '.webauthn.json', '.users.json', 'hosts.json', 'license.json', 'pending-licenses.json', 'tunnel-url.txt', 'audit-log.json', 'library.json', 'bookmarks.json', 'policy.json', '.alerts.json']) {
     try {
       const _dst = path.join(DATA_DIR, _f), _src = path.join(__dirname, _f);
       if (DATA_DIR !== __dirname && !fs.existsSync(_dst) && fs.existsSync(_src)) {
         fs.copyFileSync(_src, _dst);
+        if (_secretFiles.has(_f)) {
+          try { fs.chmodSync(_dst, 0o600); } catch {}
+        }
       }
-    } catch {}
+    } catch (e) {
+      if (e && e.code !== 'ENOENT') {
+        console.warn(`  Warning: failed to migrate ${_f}: ${e.message || e}`);
+      }
+    }
   }
 }
 // Persist PIN to the writable .env (same file the startup parser reads).
@@ -442,8 +506,8 @@ const { logAudit } = auditSync;
 const licenseLib = require('./lib/license');
 try { licenseLib.initLicense(DATA_DIR); } catch (e) { console.warn('  License init skipped: ' + (e && e.message)); }
 
-// Paid gate for SSH provisioning. Fail-open on internal error (current
-// behavior) but fail-closed on Free: loopback keeps working for the owner.
+// Paid gate for SSH provisioning. Fail-closed on internal error and Free:
+// loopback keeps working for the owner.
 function requirePro(req, res, next) {
   try {
     const st = licenseLib.status();
@@ -451,7 +515,9 @@ function requirePro(req, res, next) {
     if (st.plan === 'pro' || st.plan === 'team') return next();
     try { if (isLoopbackReq(req)) return next(); } catch {}
     return res.status(402).json({ error: 'SSH access needs a Pro license — paste a key in Settings → Security', upgrade: true });
-  } catch { return next(); }
+  } catch {
+    return res.status(503).json({ error: 'License check unavailable' });
+  }
 }
 
 // Per-plan history ceiling. Unconfigured installs keep the legacy 500.
@@ -518,7 +584,7 @@ function billingWebhookHandler(req, res) { return billing.webhook(req, res); }
 
 const { createServicesService } = require('./lib/server/services');
 const servicesService = createServicesService({
-  app, checkPin, requirePinSet, requireRole, rateLimiter, authRateLimiter, spawnRead, logAudit,
+  app, checkPin, requirePinSet, requireRole, isViewerReq, rateLimiter, authRateLimiter, spawnRead, logAudit,
 });
 
 const { createFileWatcherService } = require('./lib/server/file-watcher');
@@ -547,7 +613,7 @@ const historyService = createHistoryService({
 let _historyLoaded = false;
 
 const { registerGitRoutes } = require('./lib/server/git');
-registerGitRoutes({ app, checkPin, requireRole, isViewerReq, rateLimiter, readRateLimiter, writeRateLimiter, paths, workspaceRoot: WORKSPACE_ROOT, allowFullFs: ALLOW_FULL_FS });
+registerGitRoutes({ app, checkPin, requireRole, isViewerReq, rateLimiter, readRateLimiter, writeRateLimiter, paths, workspaceRoot: WORKSPACE_ROOT, allowFullFs: ALLOW_FULL_FS, logAudit });
 
 const { createTelemetryService } = require('./lib/server/telemetry');
 const telemetryService = createTelemetryService({
@@ -556,6 +622,7 @@ const telemetryService = createTelemetryService({
   checkPin,
   requirePinSet,
   requireRole,
+  isViewerReq,
   rateLimiter,
   dataDir: DATA_DIR,
   spawnRead,

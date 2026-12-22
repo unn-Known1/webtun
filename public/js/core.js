@@ -22,7 +22,7 @@ let hasTmux = false;
   theme: 'light', fontSize: 14, font: "'JetBrains Mono', 'SF Mono', 'Fira Code', Consolas, monospace",
   cursor: 'block', blink: true, scrollback: 5000, bell: false,
   mobilekeys: false, confirmclose: true, datasaver: false, autostart: false, keepAwake: false, termRightClick: true,
-  gitEnabled: true, gitSimple: true, editorWrap: false, tabSize: 2
+  gitEnabled: true, gitSimple: true, editorWrap: false, tabSize: 2, clipboardRead: false, clipboardWrite: false
 };
 let serverPlatform = '';
 
@@ -77,15 +77,16 @@ function adjustTermMenuPosition(menu) {
 const isElectron = !!(window.electronAPI && window.electronAPI.isElectron);
 
 const _scriptPending = {};
-function loadScript(src) {
+function loadScript(src, opts = {}) {
   if (_scriptPending[src]) return _scriptPending[src];
+  const timeoutMs = (opts && typeof opts.timeout === 'number' && opts.timeout > 0) ? opts.timeout : 15000;
   const existing = document.querySelector(`script[src="${src}"]`);
   if (existing) {
     if (typeof CodeMirror !== 'undefined' || !src.includes('codemirror')) return Promise.resolve();
     _scriptPending[src] = new Promise((resolve, reject) => {
       const done = () => { cleanup(); resolve(); };
       const fail = (e) => { cleanup(); delete _scriptPending[src]; reject(e instanceof Error ? e : new Error('Failed to load ' + src)); };
-      const timer = setTimeout(() => fail(new Error('Timed out loading ' + src)), 5000);
+      const timer = setTimeout(() => fail(new Error('Timed out loading ' + src)), Math.min(timeoutMs, 5000));
       function cleanup() { clearTimeout(timer); existing.removeEventListener('load', done); existing.removeEventListener('error', fail); }
       existing.addEventListener('load', done);
       existing.addEventListener('error', fail);
@@ -96,8 +97,14 @@ function loadScript(src) {
     const s = document.createElement('script');
     s.src = src;
     s.async = true;
-    s.onload = () => resolve();
-    s.onerror = () => { delete _scriptPending[src]; reject(new Error('Failed to load ' + src)); };
+    if (opts && opts.crossOrigin) s.crossOrigin = opts.crossOrigin;
+    if (opts && opts.integrity) s.integrity = opts.integrity;
+    const done = () => { cleanup(); resolve(); };
+    const fail = (e) => { cleanup(); delete _scriptPending[src]; reject(e instanceof Error ? e : new Error('Failed to load ' + src)); };
+    const timer = setTimeout(() => { s.remove(); fail(new Error('Timed out loading ' + src)); }, timeoutMs);
+    function cleanup() { clearTimeout(timer); s.removeEventListener('load', done); s.removeEventListener('error', fail); }
+    s.addEventListener('load', done);
+    s.addEventListener('error', fail);
     document.head.appendChild(s);
   });
   return _scriptPending[src];
@@ -503,10 +510,29 @@ async function signOut() {
   storeSessionToken('');
   clearSafeDevice();
   authToken = '';
+  // Close active terminal WebSockets immediately so signed-out tabs don't keep streaming
+  try {
+    if (Array.isArray(tabs)) {
+      tabs.forEach(tab => {
+        if (!tab) return;
+        try { if (tab.reconnectTimer) { clearTimeout(tab.reconnectTimer); tab.reconnectTimer = null; } } catch {}
+        try { if (tab.ws) { tab.ws.onclose = null; tab.ws.close(1000, 'Signed out'); tab.ws = null; } } catch {}
+      });
+    }
+  } catch {}
   // Best-effort: revoke our own session server-side (fires before teardown)
   if (t && t !== 'open' && /^[0-9a-f]{64}$/.test(t)) {
     try { await fetch(`/api/auth/sessions/${t}`, { method: 'DELETE', headers: { 'x-pin-token': t } }); } catch {}
   }
+  // Clear user-scoped local caches so the next user on this browser cannot inherit them
+  try {
+    const exactKeys = ['wt-notifs', 'wt-current-path', 'wt-tabs', 'wt-security-alerts', 'wt-palette-recents', 'wt-bookmarks', 'wt-cmdlib'];
+    exactKeys.forEach(k => safeStorage.removeItem(k));
+    const allKeys = typeof safeStorage.keys === 'function' ? safeStorage.keys() : [];
+    allKeys.forEach(k => {
+      if (k.startsWith('wt-draft:') || k.startsWith('wt-workspace-presets:')) safeStorage.removeItem(k);
+    });
+  } catch {}
   try { if (typeof window._clearHostSessionTokens === 'function') window._clearHostSessionTokens(); } catch {}
   try { if (window.wtSync && typeof window.wtSync.broadcastSessionRevoked === 'function') window.wtSync.broadcastSessionRevoked(); } catch {}
   try { document.getElementById('pin-input').value = ''; } catch {}
@@ -820,8 +846,10 @@ async function api(url, opts = {}) {
   const timeoutCtrl = new AbortController();
   const timeoutId = setTimeout(() => timeoutCtrl.abort(), timeoutMs);
   const userSignal = opts.signal || null;
-  if (userSignal) {
-    userSignal.addEventListener('abort', () => timeoutCtrl.abort(), { once: true });
+  const onUserAbort = userSignal ? () => timeoutCtrl.abort() : null;
+  if (userSignal && onUserAbort) {
+    if (userSignal.aborted) timeoutCtrl.abort();
+    else userSignal.addEventListener('abort', onUserAbort, { once: true });
   }
   opts.signal = timeoutCtrl.signal;
   try {
@@ -855,6 +883,11 @@ async function api(url, opts = {}) {
     console.warn('api() fetch error:', e);
     if (e && e.name === 'AbortError') return { error: `Request timed out (${Math.round(timeoutMs / 1000)}s)` };
     return { error: 'Network error' };
+  } finally {
+    clearTimeout(timeoutId);
+    if (userSignal && onUserAbort) {
+      try { userSignal.removeEventListener('abort', onUserAbort); } catch {}
+    }
   }
 }
 

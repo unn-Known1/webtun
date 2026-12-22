@@ -74,7 +74,8 @@ function setupAutoUpdates() {
 let _autoUpdater = null;
 // Renderer-reachable manual check (Settings → About can wire it up): resolves
 // to a short status string, never throws.
-ipcMain.handle('check-for-updates', async () => {
+ipcMain.handle('check-for-updates', async (event) => {
+  if (!isLocalRenderer(event)) return 'forbidden';
   try {
     if (!_autoUpdater) return 'updates unavailable in this build (portable/AppImage have no self-update — grab the next release from GitHub)';
     const r = await _autoUpdater.checkForUpdatesAndNotify();
@@ -200,11 +201,13 @@ function startServer() {
           fs.readSync(fd, buf, 0, len, start);
           fs.closeSync(fd);
           const tail = buf.toString('utf8');
-          fs.writeFileSync(lp, tail);
+          fs.writeFileSync(lp, tail, { mode: 0o600 });
+          try { fs.chmodSync(lp, 0o600); } catch {}
           _logBytes = Buffer.byteLength(tail);
         } catch {}
       }
-      fs.appendFileSync(lp, text);
+      fs.appendFileSync(lp, text, { mode: 0o600 });
+      if (_logBytes === 0) { try { fs.chmodSync(lp, 0o600); } catch {} }
       _logBytes += Buffer.byteLength(text);
     } catch {}
     };
@@ -320,7 +323,19 @@ function createWindow() {
   ]);
   Menu.setApplicationMenu(menu);
 
-  mainWindow.loadURL(`http://127.0.0.1:${PORT}`);
+  const localOrigin = `http://127.0.0.1:${PORT}`;
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    try {
+      const target = new URL(url);
+      if (target.origin !== localOrigin) {
+        event.preventDefault();
+      }
+    } catch {
+      event.preventDefault();
+    }
+  });
+  mainWindow.loadURL(localOrigin);
 
   mainWindow.on('closed', () => { mainWindow = null; });
 }
@@ -391,19 +406,7 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
-  if (serverProcess) {
-    const child = serverProcess;
-    serverProcess = null;
-    try { child.kill('SIGTERM'); } catch {}
-    setTimeout(() => { try { child.kill('SIGKILL'); } catch {} }, 5000).unref();
-    // Windows SIGTERM is best-effort — fall back to taskkill so the port frees
-    if (process.platform === 'win32' && child.pid) {
-      try {
-        const { execFileSync } = require('child_process');
-        execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
-      } catch {}
-    }
-  }
+  stopServerProcess();
 });
 
 app.on('activate', () => {
@@ -447,17 +450,11 @@ ipcMain.handle('set-autostart', (event, enabled) => {
   // IPC is renderer-reachable: accept a strict boolean only, so a compromised
   // renderer can't smuggle unexpected values into the login-item settings.
   const open = enabled === true;
-  const RUNTIME_FLAGS = new Set([
-    '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage',
-    '--disable-software-rasterizer', '--enable-logging', '--v', '--vmodule',
-    '--remote-debugging-port', '--inspect', '--inspect-brk', '--js-flags',
-    '--trace-warnings', '--pending-deprecation', '--no-deprecation',
-    '--expose-gc', '--single-process', '--no-zygote', '--in-process-gpu',
-  ]);
+  const ALLOWED_AUTOSTART_FLAGS = new Set(['--hidden', '--minimized']);
   app.setLoginItemSettings({
     openAtLogin: open,
     path: process.execPath,
-    args: process.argv.slice(1).filter(a => !RUNTIME_FLAGS.has(String(a).split('=')[0]))
+    args: process.argv.slice(1).filter(a => ALLOWED_AUTOSTART_FLAGS.has(String(a)))
   });
   return app.getLoginItemSettings().openAtLogin;
 });

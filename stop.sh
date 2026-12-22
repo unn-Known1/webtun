@@ -48,17 +48,18 @@ fi
 # Fallback when there was no pidfile, or the pidfile was stale (wrong PID, PID
 # reuse): a live server is still caught by the checkout-scoped pattern instead
 # of dead-ending with "not running".
+ESCAPED_DIR="$(printf '%s' "$SCRIPT_DIR" | sed 's/[][\.^$*+?(){}|]/\\&/g')"
 if [ "$stopped" != true ] && command -v pkill &>/dev/null; then
   # Scoped to this checkout (setup.sh uses the same pattern)
-  if pkill -f "$SCRIPT_DIR/server\\.js" 2>/dev/null; then
+  if pkill -f "${ESCAPED_DIR}/server\.js" 2>/dev/null; then
     echo "✓ WebTun stopped"
     stopped=true
   else
     echo "⚠ Not running"
   fi
   rm -f "$PID_FILE"
-else
-  echo "⚠ pkill not found and no PID file — try: kill \$(pgrep -f \"$SCRIPT_DIR/server.js\")"
+elif [ "$stopped" != true ]; then
+  echo "⚠ pkill not found and no PID file — try: kill \$(pgrep -f \"${ESCAPED_DIR}/server\\.js\")"
 fi
 
 # Tunnel children: scoped to THIS instance's port, and only when we actually

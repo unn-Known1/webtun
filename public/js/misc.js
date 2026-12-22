@@ -18,19 +18,18 @@ async function syncBookmarksFromServer() {
   try {
     const r = await api('/api/bookmarks');
     if (!r || !Array.isArray(r.bookmarks)) return;
+    if (window._multiUserAuth) {
+      safeStorage.setItem('wt-bookmarks', JSON.stringify(r.bookmarks));
+      renderBookmarks();
+      return;
+    }
     const local = getBookmarks();
     if (r.bookmarks.length === 0 && local.length > 0) {
       await api('/api/bookmarks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bookmarks: local }) }).catch(() => {});
       return;
     }
-    if (r.bookmarks.length > 0) {
-      const merged = [...r.bookmarks];
-      for (const b of local) {
-        if (b && b.path && !merged.some(m => m.path === b.path)) merged.push(b);
-      }
-      safeStorage.setItem('wt-bookmarks', JSON.stringify(merged));
-      renderBookmarks();
-    }
+    safeStorage.setItem('wt-bookmarks', JSON.stringify(r.bookmarks));
+    renderBookmarks();
   } catch {}
 }
 
@@ -178,19 +177,18 @@ async function syncCmdLibFromServer() {
   try {
     const r = await api('/api/library');
     if (!r || !Array.isArray(r.commands)) return;
+    if (window._multiUserAuth) {
+      safeStorage.setItem('wt-cmdlib', JSON.stringify(r.commands));
+      renderCmdLib();
+      return;
+    }
     const local = getCmdLib();
     if (r.commands.length === 0 && local.length > 0) {
       await api('/api/library', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ commands: local }) }).catch(() => {});
       return;
     }
-    if (r.commands.length > 0) {
-      const merged = [...r.commands];
-      for (const c of local) {
-        if (c && c.cmd && !merged.some(m => m.name === c.name && m.cmd === c.cmd)) merged.push(c);
-      }
-      safeStorage.setItem('wt-cmdlib', JSON.stringify(merged));
-      renderCmdLib();
-    }
+    safeStorage.setItem('wt-cmdlib', JSON.stringify(r.commands));
+    renderCmdLib();
   } catch {}
 }
 
@@ -672,8 +670,9 @@ async function runCmdLib(cmd, skipParamCheck = false) {
   if (!skipParamCheck && parseSnippetPlaceholders(cmd).length > 0) {
     if (openSnippetParamsModal(cmd, 'run')) return;
   }
-  // RCE guard: curl | bash requires confirmation (U91)
-  const needsConfirm = defaultCmds().some(c => c.cmd === cmd && c.requiresConfirm) || /\bcurl\b.*\|\s*bash/.test(cmd);
+  // RCE guard: downloaded scripts piped directly into an interpreter require confirmation (U91)
+  const pipedExecRe = /\b(?:curl|wget)\b[^|]*\|\s*(?:sudo\s+)?(?:sh|bash|zsh|dash|ksh|python3?|perl|node)\b|\b(?:iwr|irm|invoke-webrequest|invoke-restmethod)\b[^|]*\|\s*(?:iex|invoke-expression)\b/i;
+  const needsConfirm = defaultCmds().some(c => c.cmd === cmd && c.requiresConfirm) || pipedExecRe.test(cmd);
   if (needsConfirm) {
     const ok = await confirmDialog({ title: 'Confirm run', message: `Run sensitive command?\n\n${cmd}`, okText: 'Run', cancelText: 'Cancel', danger: true });
     if (!ok) return;
@@ -932,21 +931,33 @@ async function addToCmdHist(cmd) {
 }
 async function removeCmdHistItem(idx) {
   try {
-    await fetch('/api/history/' + idx, { method: 'DELETE', headers: histHeadersDelete() });
+    const r = await api('/api/history/' + idx, { method: 'DELETE' });
+    if (!r || r.error) {
+      toast((r && r.error) || 'Failed to remove history item', 'error');
+      return;
+    }
     await getCmdHist();
     renderCmdHist();
     toast('History item removed', 'info');
-  } catch {}
+  } catch {
+    toast('Failed to remove history item', 'error');
+  }
 }
 async function clearCmdHist() {
   try {
-    await fetch('/api/history', { method: 'DELETE', headers: histHeadersDelete() });
+    const r = await api('/api/history', { method: 'DELETE' });
+    if (!r || r.error) {
+      toast((r && r.error) || 'Failed to clear history', 'error');
+      return;
+    }
     _cmdHistCache = [];
     renderCmdHist();
     const histCountBadge = document.getElementById('cmd-hist-count');
     if (histCountBadge) histCountBadge.textContent = '0';
     toast('History cleared', 'info');
-  } catch {}
+  } catch {
+    toast('Failed to clear history', 'error');
+  }
 }
 async function confirmClearCmdHist() {
   const ok = await confirmDialog({
@@ -966,10 +977,16 @@ async function updateHistMax(val) {
   // store a blank row (the old {cmd:''} polluted history).
   return _histEnqueue(async () => {
     try {
-      await fetch('/api/history', { method: 'POST', headers: histHeaders(), body: JSON.stringify({ max: cmdHistMax }) });
+      const r = await api('/api/history', { method: 'POST', body: JSON.stringify({ max: cmdHistMax }) });
+      if (!r || r.error) {
+        toast((r && r.error) || 'Failed to update history limit', 'error');
+        return;
+      }
       await getCmdHist();
       toast('History limit updated', 'info');
-    } catch {}
+    } catch {
+      toast('Failed to update history limit', 'error');
+    }
   });
 }
 function exportCmdHist() {

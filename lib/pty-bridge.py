@@ -149,7 +149,19 @@ else:
                         written = os.write(master, data)
                         data = data[written:]
                     except BlockingIOError:
-                        select.select([], [master], [], 1.0)
+                        try:
+                            _, wlist, _ = select.select([], [master], [], 1.0)
+                        except InterruptedError:
+                            continue
+                        except (select.error, OSError):
+                            break
+                        if not wlist:
+                            try:
+                                wpid, _ = os.waitpid(pid, os.WNOHANG)
+                                if wpid != 0:
+                                    break
+                            except ChildProcessError:
+                                break
                     except OSError:
                         break
             except OSError:
@@ -195,4 +207,9 @@ else:
                 except Exception:
                     break
             if eof:
+                try:
+                    _, status = os.waitpid(pid, 0)
+                    sys.exit(os.waitstatus_to_exitcode(status))
+                except ChildProcessError:
+                    pass
                 break

@@ -123,8 +123,9 @@
 
   function hasUnsavedWorkspaceChanges() {
     try {
+      const hasDraft = (p) => !!(p && typeof loadDraft === 'function' && loadDraft(p) != null);
       const ev = document.getElementById('editor-view');
-      if (ev && ev.classList.contains('open') && typeof panelState !== 'undefined' && panelState?.buffer?.dirty) {
+      if (ev && ev.classList.contains('open') && typeof panelState !== 'undefined' && (panelState?.buffer?.dirty || hasDraft(panelState?.path))) {
         return true;
       }
       if (Array.isArray(tabs)) {
@@ -132,9 +133,10 @@
           if (!t || t.closed || t.type !== 'file') return false;
           if (t.cm && t.document?.buffer) {
             t.document.buffer.setContent(t.cm.getValue());
-            return !!t.document.buffer.dirty;
+            if (t.document.buffer.dirty) return true;
           }
-          return false;
+          if (t.document?.buffer?.dirty) return true;
+          return hasDraft(t.path);
         });
       }
     } catch {}
