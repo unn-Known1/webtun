@@ -503,9 +503,10 @@ function renderTunnels() {
     row.appendChild(label);
     const inner = document.createElement('div');
     inner.className = 'tunnel-inner';
+    const publicUrl = normalizeTunnelUrl(t);
     const urlSpan = document.createElement('span');
     urlSpan.className = 'tunnel-url';
-    urlSpan.textContent = t.tunnelUrl || (t.hostname ? 'https://' + t.hostname : 'Named tunnel');
+    urlSpan.textContent = publicUrl || (t.hostname ? cleanCopyUrl(t.hostname) : 'Named tunnel');
     urlSpan.title = urlSpan.textContent;
     inner.appendChild(urlSpan);
     const status = document.createElement('span');
@@ -533,12 +534,16 @@ function renderTunnels() {
     }
     const copyBtn = document.createElement('button');
     copyBtn.className = 'icon-btn tunnel-btn';
-    copyBtn.title = 'Copy';
+    copyBtn.title = publicUrl ? 'Copy URL' : 'No public URL configured';
     copyBtn.setAttribute('aria-label', 'Copy tunnel URL');
     copyBtn.appendChild(mkSvg('12','12','0 0 24 24','<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>'));
-    copyBtn.addEventListener('click', () => copyText(urlSpan.textContent));
+    if (publicUrl) {
+      copyBtn.addEventListener('click', () => copyText(publicUrl, { url: true, message: 'Tunnel URL copied' }));
+    } else {
+      copyBtn.disabled = true;
+    }
     inner.appendChild(copyBtn);
-    if (t.tunnelUrl && /^https?:\/\//i.test(t.tunnelUrl)) {
+    if (publicUrl) {
       const openBtn = document.createElement('button');
       openBtn.className = 'icon-btn tunnel-btn';
       openBtn.title = 'Open in new tab';
@@ -546,7 +551,7 @@ function renderTunnels() {
       openBtn.appendChild(mkSvg('12','12','0 0 24 24','<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>'));
       openBtn.addEventListener('click', () => {
         const a = document.createElement('a');
-        a.href = t.tunnelUrl;
+        a.href = publicUrl;
         a.target = '_blank';
         a.rel = 'noopener noreferrer';
         document.body.appendChild(a);
@@ -593,7 +598,6 @@ async function createTunnel() {
     payload.token = token;
     if (hostname) payload.hostname = hostname;
     if (label) payload.label = label;
-    if (tokenEl) tokenEl.value = '';
   } else {
     const url = (document.getElementById('tunnel-url')?.value || '').trim();
     if (!url) { showFieldError('tunnel-field-error', 'Enter a local URL'); return; }
@@ -616,6 +620,10 @@ async function createTunnel() {
   }
   setBtnBusy(btn, false);
   if (r.success) {
+    if (mode === 'named') {
+      const tokenEl = document.getElementById('tunnel-named-token');
+      if (tokenEl) tokenEl.value = '';
+    }
     await restoreTunnels();
     if (r.warning) {
       document.getElementById('tunnel-status').textContent = r.warning;
@@ -655,15 +663,6 @@ async function stopTunnelById(id) {
   }
 }
 
-function copyText(text) {
-  return navigator.clipboard.writeText(text).then(() => {
-    toast('Copied', 'success');
-    return true;
-  }).catch(() => {
-    toast('Copy failed', 'error');
-    return false;
-  });
-}
 // ── License (Pro / Team commercial keys) ──
 async function refreshLicense() {
   const planEl = document.getElementById('lic-plan');
@@ -866,10 +865,7 @@ async function requestLicenseEmail() {
 async function copyLicenseEmail() {
   const ta = document.getElementById('billing-email-body');
   const text = ta ? ta.value : '';
-  try {
-    if (navigator.clipboard && text) { await navigator.clipboard.writeText(text); toast('Email template copied', 'success'); return; }
-  } catch {}
-  try { if (ta) { ta.select(); document.execCommand('copy'); toast('Email template copied', 'success'); } } catch {}
+  await copyText(text, { message: 'Email template copied' });
 }
 
 // ── Runtime Access Policy ──
@@ -1110,6 +1106,7 @@ async function loginWithPasskey() {
         },
         device: clientDeviceLabel(),
         deviceId: getOrCreateDeviceId(),
+        safeToken: typeof getSafeToken === 'function' ? (getSafeToken() || undefined) : undefined,
         remember,
       })
     }).then(x => x.json());
@@ -1409,7 +1406,7 @@ uiActions.register("click", {
   "revoke-other-safe-devices": function () { return revokeOtherTrustedBrowsers(); },
   "revoke-safe-device": function () { return revokeTrustedBrowser(this.dataset.deviceId); },
   "create-tunnel": function (event) { return createTunnel(); },
-  "copy-text-ssh-once-cmd": function (event) { return copyText(document.getElementById('ssh-once-cmd').textContent); },
+  "copy-text-ssh-once-cmd": function () { return copyText((document.getElementById('ssh-once-cmd')?.textContent || '').trim()); },
   "login-with-passkey": function () { return loginWithPasskey(); },
   "register-passkey": function () { return registerPasskey(); },
   "refresh-passkeys": function () { return refreshPasskeys(); },
@@ -1420,7 +1417,7 @@ uiActions.register("click", {
 });
 uiActions.register("keydown", {
   "create-tunnel": function (event) { if(event.key==='Enter'){event.preventDefault();return createTunnel();} },
-  "copy-text-ssh-once-cmd": function (event) { if(event.key==='Enter'||event.key===' '){event.preventDefault();copyText(document.getElementById('ssh-once-cmd').textContent)}; },
+  "copy-text-ssh-once-cmd": function (event) { if(event.key==='Enter'||event.key===' '){event.preventDefault();copyText((document.getElementById('ssh-once-cmd')?.textContent || '').trim());} },
 });
 uiActions.register("input", {
   "filter-audit-log": function () { return filterAuditLog(); },

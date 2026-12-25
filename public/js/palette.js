@@ -301,11 +301,13 @@ async function _primePaletteAsyncProviders(prefix) {
       }
     } catch {}
   }
-  if (prefix === '#' && (now - _paletteBranchesTs > 8000 || !_paletteBranchesCache)) {
+  const curPath = currentPath || '';
+  if (prefix === '#' && (now - _paletteBranchesTs > 8000 || !_paletteBranchesCache || window._paletteBranchesPath !== curPath)) {
     _paletteBranchesTs = now;
+    window._paletteBranchesPath = curPath;
     try {
-      const r = await api(`/api/git/branches?path=${encodeURIComponent(currentPath || '')}`);
-      if (Array.isArray(r.branches)) {
+      const r = await api(`/api/git/branches?path=${encodeURIComponent(curPath)}`);
+      if (Array.isArray(r.branches) && window._paletteBranchesPath === curPath) {
         _paletteBranchesCache = r.branches;
         if (document.getElementById('finder-overlay')?.classList.contains('open')) _rebuildPaletteResults(false);
       }

@@ -42,23 +42,124 @@ function setFileListLoading(on) {
 // background ticks back off while one is in flight.
 let _fgLoadActive = false;
 const _dirClientCache = new Map();
-const _DIR_CLIENT_CACHE_MAX = 32;
+const _DIR_CLIENT_CACHE_MAX = 64;
+const _DIR_FRESH_TTL_MS = 3000;
+const _PREFETCH_MAX_CONCURRENT = 2;
+const _prefetchInFlight = new Map(); // dir -> Promise
+let _renderedDirPath = '';
+let _renderedDirEtag = '';
+let _renderedSortSig = '';
+let _gitNavTimer = null;
+let _watchSyncTimer = null;
 let lastFilesData = null;
 
+function _currentSortSig() {
+  return (typeof fileSort !== 'undefined' && fileSort) ? `${fileSort.key}:${fileSort.dir}` : 'name:1';
+}
+
 function invalidateDirClientCache(dir) {
-  if (!dir) { _dirClientCache.clear(); return; }
+  if (!dir) {
+    _dirClientCache.clear();
+    _renderedDirEtag = '';
+    return;
+  }
   _dirClientCache.delete(dir);
   const norm = String(dir).replace(/[\\/]+$/, '');
   if (norm !== dir) _dirClientCache.delete(norm);
+  if (_renderedDirPath === dir || _renderedDirPath === norm) _renderedDirEtag = '';
 }
 
-function cacheDirData(dir, data) {
+function cacheDirData(dir, data, etag = '') {
   if (!dir || !data || !Array.isArray(data.files)) return;
   if (_dirClientCache.has(dir)) _dirClientCache.delete(dir);
-  _dirClientCache.set(dir, { data, at: Date.now() });
+  _dirClientCache.set(dir, { data, etag: etag || '', at: Date.now() });
   while (_dirClientCache.size > _DIR_CLIENT_CACHE_MAX) {
     _dirClientCache.delete(_dirClientCache.keys().next().value);
   }
+}
+
+function scheduleGitRefresh(dir) {
+  clearTimeout(_gitNavTimer);
+  _gitNavTimer = setTimeout(() => {
+    _gitNavTimer = null;
+    try { if (typeof refreshGitPanel === 'function' && dir === currentPath) refreshGitPanel(dir); } catch {}
+  }, 150);
+}
+
+function scheduleFileWatchSync() {
+  clearTimeout(_watchSyncTimer);
+  _watchSyncTimer = setTimeout(() => {
+    _watchSyncTimer = null;
+    try { if (typeof syncFileWatchSubscriptions === 'function') syncFileWatchSubscriptions(); } catch {}
+  }, 180);
+}
+
+async function fetchDirListing(dir, opts = {}) {
+  const requestToken = authToken;
+  const headers = { 'x-pin-token': authToken };
+  if (opts.etag) headers['If-None-Match'] = opts.etag;
+  const timeoutCtrl = new AbortController();
+  const timeoutId = setTimeout(() => timeoutCtrl.abort(), 30000);
+  const userSignal = opts.signal || null;
+  const onUserAbort = userSignal ? () => timeoutCtrl.abort() : null;
+  if (userSignal && onUserAbort) {
+    if (userSignal.aborted) timeoutCtrl.abort();
+    else userSignal.addEventListener('abort', onUserAbort, { once: true });
+  }
+  try {
+    const r = await fetch(`/api/files?path=${encodeURIComponent(dir)}`, { headers, signal: timeoutCtrl.signal });
+    clearTimeout(timeoutId);
+    try { rememberServerPlace(); } catch {}
+    if (r.status === 304) return { status: 304, etag: r.headers.get('etag') || opts.etag || '' };
+    if (r.status === 401) {
+      if (requestToken === authToken) {
+        storeSessionToken('');
+        authToken = '';
+        showPinScreen();
+      }
+      return { status: 401, data: { error: 'Unauthorized' } };
+    }
+    if (!r.ok) {
+      try { return { status: r.status, data: await r.json() }; }
+      catch { return { status: r.status, data: { error: 'Request failed (' + r.status + ')' } }; }
+    }
+    const etag = r.headers.get('etag') || '';
+    const data = await r.json();
+    return { status: 200, data, etag };
+  } catch (e) {
+    clearTimeout(timeoutId);
+    if (userSignal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    if (e && e.name === 'AbortError') return { status: 0, data: { error: 'Request timed out (30s)' } };
+    return { status: 0, data: { error: 'Network error' } };
+  } finally {
+    clearTimeout(timeoutId);
+    if (userSignal && onUserAbort) {
+      try { userSignal.removeEventListener('abort', onUserAbort); } catch {}
+    }
+  }
+}
+
+function prefetchDir(dir) {
+  if (!dir || dir === currentPath || _prefetchInFlight.has(dir)) return;
+  if (_prefetchInFlight.size >= _PREFETCH_MAX_CONCURRENT) return;
+  const cached = _dirClientCache.get(dir);
+  if (cached && Date.now() - cached.at < 10000) return;
+  const p = fetchDirListing(dir, { etag: cached?.etag || '' })
+    .then(res => {
+      if (res.status === 304 && cached) {
+        cached.at = Date.now();
+        return res;
+      }
+      if (res.status === 200 && res.data && Array.isArray(res.data.files)) {
+        const resolved = res.data.path || dir;
+        cacheDirData(resolved, res.data, res.etag);
+        if (dir !== resolved) cacheDirData(dir, res.data, res.etag);
+      }
+      return res;
+    })
+    .catch(() => null)
+    .finally(() => { _prefetchInFlight.delete(dir); });
+  _prefetchInFlight.set(dir, p);
 }
 
 async function loadFiles(dir, opts = {}) {
@@ -90,9 +191,9 @@ async function _loadFilesInner(dir, opts = {}) {
 
   // Stale-While-Revalidate: paint cached directory immediately on navigation
   // and revalidate in the background without flashing skeleton rows.
-  const cached = !opts.noCache && dir && dir !== prevPath ? _dirClientCache.get(dir) : null;
+  const cached = !opts.noCache && dir ? _dirClientCache.get(dir) : null;
   let usedCache = false;
-  if (cached && cached.data && Array.isArray(cached.data.files)) {
+  if (cached && cached.data && Array.isArray(cached.data.files) && dir !== prevPath) {
     usedCache = true;
     if (shouldPushHistory) {
       navHistory.push(prevPath);
@@ -103,18 +204,43 @@ async function _loadFilesInner(dir, opts = {}) {
     document.getElementById('path-input').value = currentPath;
     renderExplorerPath(currentPath);
     saveCurrentPath();
-    refreshGitPanel(currentPath);
     currentParent = cached.data.parent || '';
     lastFilesData = cached.data;
     renderFileListData(cached.data, currentPath, prevPath);
+    _renderedDirPath = currentPath;
+    _renderedDirEtag = cached.etag || '';
+    _renderedSortSig = _currentSortSig();
     updateBackBtn();
+    scheduleGitRefresh(currentPath);
+    scheduleFileWatchSync();
+    // Skip redundant network round-trip when live push is healthy and cache is very fresh.
+    if (window._liveFilePushHealthy && Date.now() - cached.at < _DIR_FRESH_TTL_MS) {
+      setFileListLoading(false);
+      return true;
+    }
   } else {
     setFileListLoading(true);
   }
 
-  let data;
+  let res;
   try {
-    data = await api(`/api/files?path=${encodeURIComponent(dir)}`, { signal: loadFilesAbortController.signal });
+    // Reuse an in-flight hover/touchstart prefetch instead of aborting & re-requesting.
+    const inflight = !opts.noCache ? _prefetchInFlight.get(dir) : null;
+    if (inflight) {
+      res = await inflight;
+      if (seq !== _loadSeq) return false;
+      if (!res || !res.status || (res.status === 304 && (!cached || !cached.data))) {
+        res = await fetchDirListing(dir, {
+          etag: !opts.noCache && cached?.etag ? cached.etag : '',
+          signal: loadFilesAbortController.signal,
+        });
+      }
+    } else {
+      res = await fetchDirListing(dir, {
+        etag: !opts.noCache && cached?.etag ? cached.etag : '',
+        signal: loadFilesAbortController.signal,
+      });
+    }
   } catch (e) {
     // A superseded request must not touch the UI: the newer load owns the
     // spinner, the list and the breadcrumb now.
@@ -135,10 +261,45 @@ async function _loadFilesInner(dir, opts = {}) {
     return false;
   }
 
+  if (seq !== _loadSeq) return false;
+
+  // 304 Not Modified: keep the already-rendered DOM completely untouched.
+  if (res.status === 304 && cached && cached.data) {
+    cached.at = Date.now();
+    if (res.etag) cached.etag = res.etag;
+    const resolved = cached.data.path || dir;
+    if (!usedCache) {
+      if (shouldPushHistory) {
+        navHistory.push(prevPath);
+        if (navHistory.length > NAV_HISTORY_MAX) navHistory.splice(0, navHistory.length - NAV_HISTORY_MAX);
+        navForwardHistory = [];
+      }
+      currentPath = resolved;
+      lastFilesData = cached.data;
+      document.getElementById('path-input').value = currentPath;
+      renderExplorerPath(currentPath);
+      saveCurrentPath();
+      currentParent = cached.data.parent || '';
+      const sortSig = _currentSortSig();
+      if (_renderedDirPath !== currentPath || _renderedDirEtag !== (cached.etag || '') || _renderedSortSig !== sortSig) {
+        renderFileListData(cached.data, currentPath, prevPath);
+        _renderedDirPath = currentPath;
+        _renderedDirEtag = cached.etag || '';
+        _renderedSortSig = sortSig;
+      }
+      updateBackBtn();
+      scheduleGitRefresh(currentPath);
+      scheduleFileWatchSync();
+    }
+    setFileListLoading(false);
+    return true;
+  }
+
+  const data = res.data || {};
   if (!data.files) {
-    if (seq !== _loadSeq) return false;
     setFileListLoading(false);
     invalidateDirClientCache(dir);
+    if (usedCache) return true;
     const msg = data.error || 'Failed to load directory';
     // Revert optimistic path — don't save failed dir
     // Show error instead of silent bounce
@@ -164,9 +325,6 @@ async function _loadFilesInner(dir, opts = {}) {
     return false;
   }
 
-  // A stale success must not overwrite the newer directory now on screen.
-  if (seq !== _loadSeq) return false;
-
   // Success — now update history and UI state
   if (shouldPushHistory && !usedCache) {
     navHistory.push(prevPath);
@@ -174,20 +332,32 @@ async function _loadFilesInner(dir, opts = {}) {
     navForwardHistory = [];
   }
 
-  currentPath = data.path || dir;
-  cacheDirData(currentPath, data);
-  if (dir !== currentPath) cacheDirData(dir, data);
+  const resolved = data.path || dir;
+  const freshEtag = res.etag || '';
+  const sortSig = _currentSortSig();
+  cacheDirData(resolved, data, freshEtag);
+  if (dir !== resolved) cacheDirData(dir, data, freshEtag);
   lastFilesData = data;
-  document.getElementById('path-input').value = currentPath;
-  renderExplorerPath(currentPath);
-  saveCurrentPath();
-  refreshGitPanel(currentPath);
-
+  currentPath = resolved;
   currentParent = data.parent || '';
-  renderFileListData(data, currentPath, usedCache ? currentPath : prevPath);
-  updateBackBtn();
+
+  // Skip full DOM rebuild if the exact same directory + ETag + sort are already on screen.
+  const unchanged = usedCache && freshEtag && freshEtag === _renderedDirEtag && _renderedDirPath === resolved && _renderedSortSig === sortSig;
+  if (!usedCache) {
+    document.getElementById('path-input').value = currentPath;
+    renderExplorerPath(currentPath);
+    saveCurrentPath();
+    updateBackBtn();
+    scheduleGitRefresh(currentPath);
+    scheduleFileWatchSync();
+  }
+  if (!unchanged) {
+    renderFileListData(data, currentPath, usedCache ? currentPath : prevPath);
+    _renderedDirPath = currentPath;
+    _renderedDirEtag = freshEtag;
+    _renderedSortSig = sortSig;
+  }
   setFileListLoading(false);
-  try { if (typeof syncFileWatchSubscriptions === 'function') syncFileWatchSubscriptions(); } catch {}
   return true;
 }
 
@@ -195,11 +365,14 @@ function renderFileListData(data, dir, prevPath) {
   const list = document.getElementById('file-list');
   if (!list || !data || !Array.isArray(data.files)) return;
 
-  // Map existing DOM children by dataset.path
+  // Only build oldMap when re-rendering the same directory; on cross-directory
+  // navigation zero paths match so scanning existing children is wasted work.
   const oldMap = new Map();
-  for (const child of Array.from(list.children)) {
-    const p = child.dataset.path;
-    if (p) oldMap.set(p, child);
+  if (prevPath && dir === prevPath) {
+    for (const child of Array.from(list.children)) {
+      const p = child.dataset.path;
+      if (p) oldMap.set(p, child);
+    }
   }
 
   const fragment = document.createDocumentFragment();
@@ -780,6 +953,26 @@ function setupFileListClicks() {
       if (row) openMenuFor(row, e.target.closest('.file-ellipsis'));
     }
   });
+  // Prefetch folders on touchstart (mobile) or brief mouse hover (desktop) so
+  // directory data is already cached before click fires.
+  let hoverPrefetchTimer = null;
+  list.addEventListener('touchstart', e => {
+    const row = e.target.closest && e.target.closest('.file-item');
+    if (row && row.dataset.isDir === 'true' && row.dataset.path) {
+      prefetchDir(row.dataset.path);
+    }
+  }, { passive: true });
+  list.addEventListener('pointerover', e => {
+    if (e.pointerType === 'touch') return;
+    const row = e.target.closest && e.target.closest('.file-item');
+    if (!row || row.dataset.isDir !== 'true' || !row.dataset.path) return;
+    const targetDir = row.dataset.path;
+    clearTimeout(hoverPrefetchTimer);
+    hoverPrefetchTimer = setTimeout(() => prefetchDir(targetDir), 80);
+  }, { passive: true });
+  list.addEventListener('pointerout', () => {
+    clearTimeout(hoverPrefetchTimer);
+  }, { passive: true });
 }
 
 function setupFileListKeyboard() {
@@ -1082,11 +1275,8 @@ document.getElementById('term-ctx-copy').addEventListener('click', () => {
     return;
   }
   if (t?.term) {
-    navigator.clipboard.writeText(sel).then(() => {
-      toast('Copied to clipboard', 'success');
-    }).catch(() => {
-      document.execCommand('copy');
-      toast('Copied to clipboard', 'success');
+    writeClipboardText(sel).then(ok => {
+      toast(ok ? 'Copied to clipboard' : 'Copy failed', ok ? 'success' : 'error');
     });
   }
   hideTermCtxMenu();
@@ -1134,8 +1324,7 @@ document.getElementById('term-ctx-copy-cwd').addEventListener('click', async () 
   try {
     const cwd = (await getLiveTerminalCwd(t)) || fallback;
     if (cwd) {
-      await navigator.clipboard.writeText(cwd);
-      toast('Path copied', 'success');
+      await copyText(cwd, { message: 'Path copied' });
     }
   } catch {
     toast('Failed to copy directory', 'error');
@@ -1530,7 +1719,7 @@ document.getElementById('ctx-folder-size').onclick = async () => {
   }
 };
 document.getElementById('ctx-rename').onclick = () => ctxTarget && startRename(ctxTarget.path, ctxTarget.name);
-document.getElementById('ctx-copy-path').onclick = () => { if (!ctxTarget) return; navigator.clipboard.writeText(ctxTarget.path).then(() => toast('Path copied')).catch(() => toast('Copy failed', 'error')); };
+document.getElementById('ctx-copy-path').onclick = () => { if (!ctxTarget) return; copyText(ctxTarget.path, { message: 'Path copied' }); };
 document.getElementById('ctx-props').onclick = () => { if (ctxTarget) openProperties(ctxTarget.path); };
 document.getElementById('ctx-delete').onclick = () => {
   if (selectedFiles.length > 0) { deleteSelected(); return; }

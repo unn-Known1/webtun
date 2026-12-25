@@ -97,7 +97,7 @@ function createRateLimiter(opts) {
   }, 60000);
   if (sweep.unref) sweep.unref();
   return (req, res, next) => {
-    if (opts.skipWhenNoPin && !auth.pin) return next();
+    if (opts.skipWhenNoPin && !auth.pin && !auth.multiUser) return next();
     const now = Date.now();
     // Key authenticated buckets only on verified tokens so random fake tokens
     // cannot bypass rate limiting or evict legitimate users' buckets.
@@ -362,8 +362,8 @@ app.use((req, res, next) => {
       if (cb) try { cb(); } catch {}
     };
     s.once('end', finish);
-    if (chunk) s.write(chunk, encoding);
-    s.end();
+    if (chunk && !s.destroyed) s.write(chunk, encoding);
+    if (!s.destroyed) s.end();
   };
 
   next();
@@ -493,7 +493,7 @@ const { checkPin, requirePinSet, requireRole, isViewerReq, getSession, rawPinAll
 
 const { createAuditAndSyncService } = require('./lib/server/audit');
 const auditSync = createAuditAndSyncService({
-  app, checkPin, rateLimiter, authRateLimiter, dataDir: DATA_DIR, describeChanger, requireRole, allowFullFs: ALLOW_FULL_FS,
+  app, checkPin, rateLimiter, authRateLimiter, dataDir: DATA_DIR, describeChanger, requireRole, getSessionRole: auth.getSessionRole, allowFullFs: ALLOW_FULL_FS,
 });
 const { logAudit } = auditSync;
 
@@ -755,6 +755,11 @@ app.post('/api/ssh/enabled', authRateLimiter, checkPin, requirePinSet, requireRo
 const { createPreviewProxyService } = require('./lib/server/preview-proxy');
 const { previewWSS } = createPreviewProxyService({
   app, server, wss, auth, checkPin, spawnRead,
+});
+
+// Return JSON 404 for unknown API endpoints instead of Express's HTML error page.
+app.use('/api', (_req, res) => {
+  res.status(404).json({ error: 'Not found' });
 });
 
 // ─────────────────────────────────────────────────────────────────────

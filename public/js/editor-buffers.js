@@ -173,14 +173,22 @@
       if (oldPath === newPath) return;
       const affected = checkRename(oldPath, newPath);
       const drafts = new Map();
+      const oldDraftPaths = [];
       for (const k of storage.keys ? storage.keys() : [key(oldPath), ...affected.map(b => key(b.path))]) {
         if (!k.startsWith('wt-draft:')) continue;
         const path = k.slice(9), target = remapPath(path, oldPath, newPath);
-        if (path !== target) { const value = readDraft(path); if (value != null) drafts.set(target, value); removeDraft(path); }
+        if (path !== target) {
+          const value = readDraft(path);
+          if (value != null) drafts.set(target, value);
+          oldDraftPaths.push(path);
+        }
       }
+      for (const [path, value] of drafts) {
+        try { storage.setItem(key(path), value); } catch {}
+      }
+      for (const oldP of oldDraftPaths) removeDraft(oldP);
       for (const b of affected) { b.cancelDraft(); buffers.delete(b.path); }
       for (const b of affected) { b.path = remapPath(b.path, oldPath, newPath); buffers.set(b.path, b); }
-      for (const [path, value] of drafts) storage.setItem(key(path), value);
       for (const b of affected) { b.flushDraft(); b.notify(); }
     }
     function beginRename(oldPath, newPath) {

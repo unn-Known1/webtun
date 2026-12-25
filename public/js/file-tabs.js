@@ -99,7 +99,10 @@ function newFileTab(path, opts = {}) {
   saveTabState();
   unpinLaunchpad();
   updateLaunchpad();
-  if (opts.mount !== false) activateTab(id);
+  if (opts.mount !== false) {
+    if (typeof recordRecentFile === 'function') recordRecentFile(path);
+    activateTab(id);
+  }
   // B2: file tiles created while in tiles mode need headers right away.
   try { if (typeof tilesMode !== 'undefined' && tilesMode && typeof layoutTiles === 'function') layoutTiles(); } catch {}
   return tab;
@@ -672,7 +675,14 @@ async function initializeTabEditor(tab, seed, opts = {}) {
       focus: () => ta.focus(),
       refresh: () => {},
       setOption: (name, value) => { if (name === 'readOnly') ta.readOnly = !!value; },
-      on: (ev, fn) => { if (ev === 'change') ta.addEventListener('input', fn); },
+      on: (ev, fn) => {
+        if (ev === 'change') ta.addEventListener('input', fn);
+        else if (ev === 'cursorActivity') {
+          ta.addEventListener('keyup', fn);
+          ta.addEventListener('mouseup', fn);
+          ta.addEventListener('select', fn);
+        }
+      },
       getHistory: () => null,
       setHistory: () => {},
       getCursor: () => {

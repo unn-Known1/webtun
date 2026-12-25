@@ -415,14 +415,22 @@ async function tryResumeSession() {
   if (isSessionToken(t)) {
     authToken = t;
     try {
-      const r = await fetch('/api/auth/me', { headers: { 'x-pin-token': t } }).then(r => r.json());
-      if (r && r.ok && !r.pending) { unlockApp(r); return true; }
-      // Stored session is pending approval (page reloaded mid-wait) — resume the wait
-      if (r && r.ok && r.pending) { enterWaitingRoom(t, r.expiresAt || 0); return true; }
-    } catch {}
-    // Stored session is dead (revoked/expired/rotated) — fall through to safe device check
-    authToken = '';
-    storeSessionToken('');
+      const resp = await fetch('/api/auth/me', { headers: { 'x-pin-token': t } });
+      if (resp.status === 401 || resp.status === 403) {
+        authToken = '';
+        storeSessionToken('');
+      } else {
+        const r = await resp.json().catch(() => null);
+        if (r && r.ok && !r.pending) { unlockApp(r); return true; }
+        // Stored session is pending approval (page reloaded mid-wait) — resume the wait
+        if (r && r.ok && r.pending) { enterWaitingRoom(t, r.expiresAt || 0); return true; }
+        if (!resp.ok) { authToken = ''; return false; }
+      }
+    } catch {
+      // Transient network error — keep stored session token so retry can resume
+      authToken = '';
+      return false;
+    }
   }
 
   // Not resumed via session token. Check if this browser was remembered as safe!
@@ -460,6 +468,22 @@ let _pendingPollTimer = null;
 function stopPendingPoll() {
   try { if (_pendingPollTimer) clearInterval(_pendingPollTimer); } catch {}
   _pendingPollTimer = null;
+  const cancelBtn = document.getElementById('pin-cancel-pending-btn');
+  if (cancelBtn) cancelBtn.hidden = true;
+}
+async function cancelPendingLogin() {
+  const pendingTok = authToken;
+  stopPendingPoll();
+  authToken = '';
+  storeSessionToken('');
+  const pinError = document.getElementById('pin-error');
+  const pinBtn = document.getElementById('pin-unlock-btn');
+  if (pinBtn) setBtnBusy(pinBtn, false);
+  if (pinError) pinError.textContent = '';
+  if (pendingTok && pendingTok !== 'open' && /^[0-9a-f]{64}$/.test(pendingTok)) {
+    try { await fetch('/api/auth/sessions/self', { method: 'DELETE', headers: { 'x-pin-token': pendingTok } }); } catch {}
+  }
+  try { document.getElementById('pin-input')?.focus(); } catch {}
 }
 function enterWaitingRoom(token, expiresAt) {
   stopPendingPoll();
@@ -467,14 +491,16 @@ function enterWaitingRoom(token, expiresAt) {
   storeSessionToken(token);
   const pinError = document.getElementById('pin-error');
   const pinBtn = document.getElementById('pin-unlock-btn');
+  const cancelBtn = document.getElementById('pin-cancel-pending-btn');
+  if (cancelBtn) cancelBtn.hidden = false;
   setBtnBusy(pinBtn, false);
+  const waitMsg = 'Waiting for approval from another signed-in device or tab… Open it to approve, or cancel to retry.';
   const tick = async () => {
     if (expiresAt && Date.now() > expiresAt + 5000) {
       stopPendingPoll();
       if (pinError) pinError.textContent = 'Approval expired — no active session approved in time. Try again.';
       authToken = '';
       storeSessionToken('');
-      clearSafeDevice();
       return;
     }
     try {
@@ -492,15 +518,14 @@ function enterWaitingRoom(token, expiresAt) {
         if (pinError) pinError.textContent = 'Access denied by another device.';
         authToken = '';
         storeSessionToken('');
-        clearSafeDevice();
       } else {
-        if (pinError) pinError.textContent = 'Waiting for approval from another signed-in device…';
+        if (pinError) pinError.textContent = waitMsg;
       }
     } catch {
-      if (pinError) pinError.textContent = 'Waiting for approval from another signed-in device…';
+      if (pinError) pinError.textContent = waitMsg;
     }
   };
-  if (pinError) pinError.textContent = 'Waiting for approval from another signed-in device…';
+  if (pinError) pinError.textContent = waitMsg;
   tick();
   _pendingPollTimer = setInterval(tick, 3000);
 }
@@ -520,35 +545,49 @@ async function signOut() {
       });
     }
   } catch {}
-  // Best-effort: revoke our own session server-side (fires before teardown)
+  // Best-effort: revoke our own session server-side without putting the bearer token in the URL
   if (t && t !== 'open' && /^[0-9a-f]{64}$/.test(t)) {
-    try { await fetch(`/api/auth/sessions/${t}`, { method: 'DELETE', headers: { 'x-pin-token': t } }); } catch {}
+    try { await fetch('/api/auth/sessions/self', { method: 'DELETE', headers: { 'x-pin-token': t } }); } catch {}
   }
   // Clear user-scoped local caches so the next user on this browser cannot inherit them
   try {
-    const exactKeys = ['wt-notifs', 'wt-current-path', 'wt-tabs', 'wt-security-alerts', 'wt-palette-recents', 'wt-bookmarks', 'wt-cmdlib'];
+    const exactKeys = ['wt-notifs', 'wt-current-path', 'wt-tabs', 'wt-security-alerts', 'wt-palette-recents', 'wt-bookmarks', 'wt-cmdlib', 'wt-hosts', 'wt-recent-files', 'wt-lp-daily', 'wt-lp-pinned'];
     exactKeys.forEach(k => safeStorage.removeItem(k));
     const allKeys = typeof safeStorage.keys === 'function' ? safeStorage.keys() : [];
     allKeys.forEach(k => {
       if (k.startsWith('wt-draft:') || k.startsWith('wt-workspace-presets:')) safeStorage.removeItem(k);
     });
   } catch {}
+  try {
+    if (typeof notifLog !== 'undefined' && Array.isArray(notifLog)) notifLog.length = 0;
+    if (typeof notifUnread !== 'undefined') notifUnread = 0;
+    if (typeof _cmdHistCache !== 'undefined') _cmdHistCache = [];
+    if (typeof savedHosts !== 'undefined' && Array.isArray(savedHosts)) savedHosts.length = 0;
+    if (typeof closedTabsHistory !== 'undefined' && Array.isArray(closedTabsHistory)) closedTabsHistory.length = 0;
+    if (typeof _paletteRecentCmds !== 'undefined' && Array.isArray(_paletteRecentCmds)) _paletteRecentCmds.length = 0;
+  } catch {}
   try { if (typeof window._clearHostSessionTokens === 'function') window._clearHostSessionTokens(); } catch {}
   try { if (window.wtSync && typeof window.wtSync.broadcastSessionRevoked === 'function') window.wtSync.broadcastSessionRevoked(); } catch {}
   try { document.getElementById('pin-input').value = ''; } catch {}
   window._appUnlocked = false;
-  showPinScreen();
+  showPinScreen({ force: true });
   toast('Signed out on this device', 'info');
 }
 
 function lockApp() {
+  const t = authToken;
   stopPendingPoll();
   storeSessionToken('');
   authToken = '';
   window._appUnlocked = false;
+  if (t && t !== 'open' && /^[0-9a-f]{64}$/.test(t)) {
+    // End the active bearer token server-side while keeping safe-device trust
+    // so unlocking on this same device never gets trapped behind its own session.
+    fetch('/api/auth/lock', { method: 'POST', headers: { 'x-pin-token': t } }).catch(() => {});
+  }
   const pinBtn = document.getElementById('pin-unlock-btn');
   if (pinBtn) setBtnBusy(pinBtn, false);
-  showPinScreen();
+  showPinScreen({ force: true });
   toast('Locked — enter PIN to unlock', 'info');
 }
 
@@ -574,6 +613,8 @@ async function submitPin() {
   const usernameEl = document.getElementById('pin-username');
   const username = (usernameEl && !document.getElementById('pin-username-row')?.hidden) ? usernameEl.value.trim() : '';
   const payload = { pin, device: clientDeviceLabel(), deviceId, remember };
+  const safeToken = getSafeToken();
+  if (safeToken) payload.safeToken = safeToken;
   if (username) payload.username = username;
   try {
     const r = await fetch('/api/auth', {
@@ -766,7 +807,11 @@ async function unlockApp(sessionMeta) {
     }
   } catch {}
   const info = await api('/api/home');
-  if (!window._appUnlocked || info.error) return;
+  if (!window._appUnlocked) return;
+  if (!info || info.error) {
+    window._appUnlocked = false;
+    return;
+  }
   // Protected state must load after resume/login and before restoring tabs.
   const license = await api('/api/license/status');
   if (!window._appUnlocked) return;
@@ -1061,6 +1106,92 @@ function esc(str) {
   return escHtml(str == null ? '' : String(str));
 }
 
+// Strip ANSI escapes, invisible/zero-width/bidi/BOM chars, and ASCII control chars from copied URLs.
+function cleanCopyUrl(raw) {
+  if (raw == null) return '';
+  return String(raw)
+    .replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, '')
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, '')
+    .replace(/[\u0000-\u001F\u007F]/g, '')
+    .trim();
+}
+
+function normalizeTunnelUrl(input) {
+  const candidates = (input && typeof input === 'object')
+    ? [input.tunnelUrl, input.url, input.publicUrl, input.hostname]
+    : [input];
+  for (const raw of candidates) {
+    let val = cleanCopyUrl(raw);
+    if (!val) continue;
+    // Only prepend https:// for bare hostnames — never produce https://https://
+    if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(val)) {
+      if (/\s/.test(val) || !/[.:]/.test(val)) continue;
+      val = 'https://' + val.replace(/^\/+/, '');
+    }
+    try {
+      const parsed = new URL(val);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') continue;
+      return val;
+    } catch {}
+  }
+  return '';
+}
+
+function copyFallback(text) {
+  const val = text == null ? '' : String(text);
+  if (!val) return false;
+  const prevFocus = document.activeElement;
+  const ta = document.createElement('textarea');
+  ta.value = val;
+  ta.readOnly = true;
+  ta.setAttribute('aria-hidden', 'true');
+  ta.style.cssText = 'position:fixed;top:0;left:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;';
+  document.body.appendChild(ta);
+  let ok = false;
+  try {
+    ta.focus({ preventScroll: true });
+    ta.select();
+    ta.setSelectionRange(0, val.length);
+    ok = !!document.execCommand('copy');
+  } catch {
+    ok = false;
+  } finally {
+    ta.remove();
+    try { if (prevFocus && typeof prevFocus.focus === 'function') prevFocus.focus({ preventScroll: true }); } catch {}
+  }
+  return ok;
+}
+
+async function writeClipboardText(text) {
+  const val = text == null ? '' : String(text);
+  if (!val) return false;
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(val);
+      return true;
+    }
+  } catch {}
+  return copyFallback(val);
+}
+
+function copyText(text, opts = {}) {
+  const val = opts.url ? cleanCopyUrl(text) : (text == null ? '' : String(text));
+  if (!val) {
+    if (!opts.silent) { try { toast('Nothing to copy', 'warning'); } catch {} }
+    return Promise.resolve(false);
+  }
+  return writeClipboardText(val).then(ok => {
+    if (!opts.silent) {
+      if (ok) {
+        try { toast(opts.message || 'Copied', opts.type || 'success', opts.toastOpts); } catch {}
+      } else {
+        try { toast('Copy failed', 'error', opts.toastOpts); } catch {}
+      }
+    }
+    return ok;
+  });
+}
+
 
 // Declarative controls owned by this feature.
 uiActions.register("keydown", {
@@ -1089,6 +1220,7 @@ if (_pinInputCapsEl) {
 syncPinThemeBtn();
 uiActions.register("click", {
   "submit-pin": function (event) { return submitPin(); },
+  "cancel-pending-login": function () { return cancelPendingLogin(); },
   "toggle-pin-visibility": function (event) { return togglePinVisibility(); },
   "toggle-pin-theme": function (event) { return togglePinTheme(); },
   "retry-server-now": function (event) { return retryServerNow(); },

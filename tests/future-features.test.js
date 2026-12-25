@@ -794,7 +794,9 @@ test('RBAC isolates session tokens, safe devices, and audit logs from non-admin 
   const vwSessions = await f.req('/api/auth/sessions', { token: vwTok });
   assert.equal(vwSessions.status, 200);
   assert.equal(vwSessions.body.sessions.length, 1);
-  assert.equal(vwSessions.body.sessions[0].id, vwTok);
+  assert.equal(vwSessions.body.sessions[0].current, true);
+  assert.match(vwSessions.body.sessions[0].id, /^[0-9a-f]{32}$/);
+  assert.notEqual(vwSessions.body.sessions[0].id, vwTok, 'session list must expose opaque id rather than bearer token');
   assert.ok(!vwSessions.body.sessions.some(s => s.id === ownerTok), 'non-admin must never receive admin session token');
 
   // Viewer calling GET /api/auth/safe-devices must NOT see owner's safe device

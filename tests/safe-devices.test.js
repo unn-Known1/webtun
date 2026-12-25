@@ -260,3 +260,70 @@ test('signing in with remember: false removes any existing safe device trust', a
   assert.equal(login2.body.safeToken, undefined);
   assert.equal(f.auth.trustedDevices.has('device-unremember-01'), false);
 });
+
+test('remembered safe device re-authenticating with PIN and valid safeToken skips pending approval', async t => {
+  const f = await fixture(t, { pin: 'my-pin' });
+  // Device A signs in and is remembered
+  const d1 = await f.request('/api/auth', {
+    method: 'POST',
+    body: { pin: 'my-pin', device: 'Owner Browser', deviceId: 'same-browser-001', remember: true },
+    remote: false,
+  });
+  assert.equal(d1.body.pending, undefined);
+  assert.ok(d1.body.safeToken);
+
+  // An impostor claiming the SAME deviceId WITHOUT safeToken must still pend
+  const spoof = await f.request('/api/auth', {
+    method: 'POST',
+    body: { pin: 'my-pin', device: 'Spoofed Browser', deviceId: 'same-browser-001', remember: true },
+    remote: true,
+  });
+  assert.equal(spoof.body.pending, true);
+
+  // Same browser presenting its valid safeToken unlocks immediately
+  const relogin = await f.request('/api/auth', {
+    method: 'POST',
+    body: { pin: 'my-pin', device: 'Owner Browser', deviceId: 'same-browser-001', safeToken: d1.body.safeToken, remember: true },
+    remote: true,
+  });
+  assert.equal(relogin.status, 200);
+  assert.equal(relogin.body.success, true);
+  assert.equal(relogin.body.pending, undefined);
+  assert.match(relogin.body.token, /^[0-9a-f]{64}$/);
+});
+
+test('POST /api/auth/lock revokes active session token while preserving safe device trust', async t => {
+  const f = await fixture(t, { pin: 'my-pin' });
+  const login1 = await f.request('/api/auth', {
+    method: 'POST',
+    body: { pin: 'my-pin', device: 'Laptop', deviceId: 'laptop-lock-001', remember: true },
+    remote: false,
+  });
+  const { token, safeToken, deviceId } = login1.body;
+
+  // Lock the session
+  const lockRes = await f.request('/api/auth/lock', { method: 'POST', token });
+  assert.equal(lockRes.status, 200);
+  assert.equal(lockRes.body.success, true);
+
+  // Old bearer token must no longer work
+  assert.equal((await f.request('/api/auth/me', { token })).status, 401);
+
+  // Safe device trust is preserved for immediate re-entry even after another device logs in
+  const other = await f.request('/api/auth', {
+    method: 'POST',
+    body: { pin: 'my-pin', device: 'Other Phone', deviceId: 'phone-other-002', remember: false },
+    remote: true,
+  });
+  assert.equal(other.body.pending, undefined);
+
+  const unlock = await f.request('/api/auth', {
+    method: 'POST',
+    body: { pin: 'my-pin', device: 'Laptop', deviceId, safeToken, remember: true },
+    remote: true,
+  });
+  assert.equal(unlock.status, 200);
+  assert.equal(unlock.body.pending, undefined);
+  assert.match(unlock.body.token, /^[0-9a-f]{64}$/);
+});
+

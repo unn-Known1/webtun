@@ -571,17 +571,17 @@ WORKSPACE_ROOT=/home/you/projects</pre></div>
       </section>
 
       <!-- ── HOME / LAUNCHPAD ── -->
-      <section id="home" data-title="Home launchpad dashboard new terminal shortcuts explorer sessions snippets recent commands places pulse today">
+      <section id="home" data-title="Home launchpad dashboard new terminal shortcuts explorer sessions snippets services recent commands places files ports tunnels workspaces servers pinned customize search pulse sparkline alerts git branch today">
         <div class="sec-head rv"><span class="sec-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" style="stroke:var(--gn)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg></span>
           <div><h2>Home base <a class="hash" href="#home" aria-label="Link to this section">#</a></h2></div>
         </div>
-        <p class="sec-sub rv">No tabs open? You don't get an empty screen — you get the <b>Launchpad</b>. The Home button pinned left of the tab bar brings it back any time.</p>
+        <p class="sec-sub rv">No tabs open? You get the <b>Launchpad</b>. The Home button left of the tab bar opens it anytime in a compact dashboard header over live tabs — press <kbd>Esc</kbd> or click <b>Back</b> to return.</p>
         <ul class="tight rv">
-          <li><b>Start with New terminal.</b> The three shortcuts below it open <b>Sessions</b>, <b>Explorer</b>, and <b>Snippets</b>. SSH access is in the header menu or Settings → SSH Access.</li>
-          <li><b>Recent commands, one key away.</b> Your greatest hits are listed as cards — click one, or just press <kbd>1</kbd>–<kbd>6</kbd> to launch-and-run it in a fresh tab.</li>
-          <li><b>Places</b> jump you to favorite folders instantly; the <b>Today strip</b> keeps the current context in sight.</li>
-          <li><b>Live system pulse</b> — a sparkline of host load right on the dashboard, so you know before you SSH in whether the box is sweating.</li>
-          <li>Prefer a blank slate? The Home button is <b>pinned</b> left of the tab bar, so the Launchpad is always one click away — open a tab and it steps aside on its own.</li>
+          <li><b>Quick Jump &amp; shortcuts.</b> Press <kbd>/</kbd> to live-filter commands, sessions, places, recent files, ports, tunnels, workspaces, servers, and pinned items. Press <kbd>Enter</kbd> to launch the top match (or open a new terminal when blank), and <kbd>1</kbd>–<kbd>6</kbd> to run a recent command. The quick strip opens <b>Sessions</b>, <b>Explorer</b>, <b>Snippets</b>, and <b>Services</b>.</li>
+          <li><b>Pin favorites &amp; customize cards.</b> Star commands, folders, files, or saved workspace presets to pin them into the top strip. Click <b>Customize</b> to show, hide, or reorder Home cards (Recent commands, Active sessions, Places, Recent files, Ports &amp; tunnels, Workspaces, and Servers).</li>
+          <li><b>Live pulse &amp; system status.</b> Track CPU, load, memory, disk, uptime, and network rates with a HiDPI <code class="inl">15m</code> / <code class="inl">1h</code> / <code class="inl">24h</code> CPU sparkline (hover for exact values and timestamps), a 7-day <b>Today</b> activity bar with a clickable top command, and a <b>System status</b> strip that appears when alerts, failed systemd units, or stopped containers need attention.</li>
+          <li><b>Richer cards.</b> <b>Places</b> show parent paths to disambiguate duplicate names, lazy Git branch/dirty markers, and one-click Explorer browsing. <b>Active sessions</b> support inline rename and terminate actions. <b>Recent files</b> highlight unsaved drafts. <b>Ports &amp; tunnels</b> launch one-click previews and copy active tunnel URLs.</li>
+          <li><b>Getting started</b> caches checks briefly, hides the Install action when unavailable, and automatically clears out once everything is ready.</li>
         </ul>
       </section>
 
@@ -1100,21 +1100,27 @@ WORKSPACE_ROOT=/home/you/projects</pre></div>
   /* ── copy buttons ── */
   document.querySelectorAll('.copy').forEach(function(btn){
     btn.addEventListener('click', function(){
-      var txt = btn.getAttribute('data-copy') ||
-                (btn.parentElement.querySelector('pre') || {}).textContent || '';
+      var txt = (btn.getAttribute('data-copy') ||
+                (btn.parentElement.querySelector('pre') || {}).textContent || '')
+                .replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, '').trim();
       function done(ok){
         var old = btn.textContent;
         btn.classList.add(ok === false ? 'err' : 'ok'); btn.textContent = ok === false ? 'Failed' : 'Copied';
         setTimeout(function(){ btn.classList.remove('ok'); btn.classList.remove('err'); btn.textContent = old; }, 1400);
       }
-      if (navigator.clipboard && navigator.clipboard.writeText){
-        navigator.clipboard.writeText(txt.trim()).then(function(){ done(true); }).catch(function(){ done(false); });
-      } else {
+      function fallback(){
         var ta = document.createElement('textarea');
-        ta.value = txt.trim(); document.body.appendChild(ta); ta.select();
+        ta.value = txt; ta.readOnly = true; ta.setAttribute('aria-hidden', 'true');
+        ta.style.cssText = 'position:fixed;top:0;left:-9999px;width:1px;height:1px;opacity:0;';
+        document.body.appendChild(ta);
         var ok = false;
-        try{ ok = document.execCommand('copy'); }catch(e){ ok = false; }
+        try{ ta.focus(); ta.select(); ta.setSelectionRange(0, txt.length); ok = !!document.execCommand('copy'); }catch(e){ ok = false; }
         ta.remove(); done(!!ok);
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText){
+        navigator.clipboard.writeText(txt).then(function(){ done(true); }, fallback);
+      } else {
+        fallback();
       }
     });
   });

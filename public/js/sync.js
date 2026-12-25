@@ -29,37 +29,69 @@
     } catch {}
   }
 
+  function isValidSettingValue(k, v) {
+    if (k === 'theme' || k === 'font' || k === 'cursor' || k === 'termRightClick') return typeof v === 'string' && v.length <= 64;
+    if (k === 'fontSize') return typeof v === 'number' && Number.isFinite(v) && v >= 8 && v <= 40;
+    if (k === 'scrollback') return typeof v === 'number' && Number.isFinite(v) && v >= 100 && v <= 100000;
+    if (k === 'tabSize') return typeof v === 'number' && Number.isFinite(v) && v >= 1 && v <= 16;
+    if (k === 'screensaverMin') return typeof v === 'number' && Number.isFinite(v) && v >= 1 && v <= 240;
+    return typeof v === 'boolean';
+  }
+
   function applyRemoteSettings(incoming) {
     if (!incoming || typeof incoming !== 'object' || typeof settings === 'undefined') return;
     let changed = false;
+    const applied = {};
     for (const k of SAFE_SETTING_KEYS) {
-      if (k in incoming && incoming[k] !== settings[k]) {
+      if (k in incoming && isValidSettingValue(k, incoming[k]) && incoming[k] !== settings[k]) {
         settings[k] = incoming[k];
+        applied[k] = incoming[k];
         changed = true;
         if (typeof syncToggle === 'function') syncToggle(k);
       }
     }
     if (!changed) return;
-    if (incoming.theme && typeof applyTheme === 'function') {
-      try { applyTheme(incoming.theme, false, { fromSync: true }); } catch {}
+    if (applied.theme && typeof applyTheme === 'function') {
+      try { applyTheme(applied.theme, false, { fromSync: true }); } catch {}
     }
-    if (incoming.fontSize != null) {
+    if (applied.fontSize != null) {
       const el = document.getElementById('s-fontsize');
       if (el && document.activeElement !== el) el.value = String(settings.fontSize);
       if (Array.isArray(tabs)) {
         tabs.forEach(t => { if (t.term) { t.term.options.fontSize = settings.fontSize; try { fitTerm(t); } catch {} } });
       }
     }
-    if (incoming.editorWrap != null && typeof applyEditorWrap === 'function') {
+    if (applied.font != null || applied.cursor != null || applied.blink != null || applied.scrollback != null) {
+      if (Array.isArray(tabs)) {
+        tabs.forEach(t => {
+          if (!t.term) return;
+          if (applied.font != null) t.term.options.fontFamily = settings.font;
+          if (applied.cursor != null) t.term.options.cursorStyle = settings.cursor;
+          if (applied.blink != null) t.term.options.cursorBlink = !!settings.blink;
+          if (applied.scrollback != null) t.term.options.scrollback = settings.scrollback;
+          try { fitTerm(t); } catch {}
+        });
+      }
+    }
+    if (applied.tabSize != null) {
+      try { if (typeof applyEditorTabSize === 'function') applyEditorTabSize(settings.tabSize); } catch {}
+    }
+    if (applied.datasaver != null) {
+      try { if (typeof applyDataSaver === 'function') applyDataSaver(settings.datasaver); } catch {}
+    }
+    if (applied.keepAwake != null) {
+      try { if (settings.keepAwake ? typeof requestWakeLock === 'function' && requestWakeLock() : typeof releaseWakeLock === 'function' && releaseWakeLock()); } catch {}
+    }
+    if (applied.editorWrap != null && typeof applyEditorWrap === 'function') {
       try { applyEditorWrap(settings.editorWrap, false); } catch {}
     }
-    if (incoming.gitEnabled != null && typeof applyGitEnabled === 'function') {
+    if (applied.gitEnabled != null && typeof applyGitEnabled === 'function') {
       try { applyGitEnabled(); } catch {}
     }
-    if (incoming.gitSimple != null && typeof applyGitSimple === 'function') {
+    if (applied.gitSimple != null && typeof applyGitSimple === 'function') {
       try { applyGitSimple(); } catch {}
     }
-    if (incoming.mobilekeys != null && typeof applyMobileKeyBarState === 'function') {
+    if (applied.mobilekeys != null && typeof applyMobileKeyBarState === 'function') {
       try { applyMobileKeyBarState(); } catch {}
     }
   }

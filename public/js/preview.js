@@ -3,10 +3,24 @@
 // ── App preview tabs (loopback reverse-proxy) ──
 // Same tab bar as terminals, but the body is a toolbar + sandboxed iframe
 // pointed at /api/preview/:port/ instead of xterm + /ws.
+const _PREVIEW_INTERNAL_PARAMS = new Set(['token', 'ptoken', '_t', '_hk']);
+function stripPreviewInternalParams(qs) {
+  if (!qs) return '';
+  const params = new URLSearchParams(qs);
+  for (const key of _PREVIEW_INTERNAL_PARAMS) params.delete(key);
+  return params.toString();
+}
+function previewAppendParam(url, key, val) {
+  const sep = url.includes('?') ? '&' : '?';
+  const hi = url.indexOf('#');
+  const pair = `${encodeURIComponent(key)}=${encodeURIComponent(val)}`;
+  if (hi === -1) return `${url}${sep}${pair}`;
+  return `${url.slice(0, hi)}${sep}${pair}${url.slice(hi)}`;
+}
 function previewBuildUrl(port, pth) {
-  let p = String(pth || '/');
+  let p = cleanCopyUrl(pth) || '/';
   const prefix = `/api/preview/${port}`;
-  if (p.startsWith(prefix)) {
+  while (p === prefix || p.startsWith(prefix + '/')) {
     p = p.slice(prefix.length) || '/';
   }
   if (!p.startsWith('/')) p = '/' + p;
@@ -18,12 +32,17 @@ function previewBuildUrl(port, pth) {
   if (hi !== -1) { hash = p.slice(hi); p = p.slice(0, hi); }
   let qs = '';
   const qi = p.indexOf('?');
-  if (qi !== -1) { qs = p.slice(qi + 1); p = p.slice(0, qi); }
-  // Encode each segment separately: encodeURI leaves ?&# unescaped, which
-  // corrupts the ?token= query the token is appended to.
-  const enc = p.split('/').map(seg => encodeURIComponent(seg)).join('/');
-  const sep = qs ? `?${qs}&` : '?';
-  return `/api/preview/${port}${enc}${sep}token=${encodeURIComponent(authToken)}${hash}`;
+  if (qi !== -1) { qs = stripPreviewInternalParams(p.slice(qi + 1)); p = p.slice(0, qi); }
+  // Decode once per segment before encoding to avoid double-encoding %20,
+  // while keeping ?&# escaped so they can't corrupt the query string.
+  const enc = p.split('/').map(seg => {
+    try { return encodeURIComponent(decodeURIComponent(seg)); } catch { return encodeURIComponent(seg); }
+  }).join('/');
+  const params = [];
+  if (qs) params.push(qs);
+  if (authToken) params.push(`token=${encodeURIComponent(authToken)}`);
+  const query = params.length ? `?${params.join('&')}` : '';
+  return `/api/preview/${port}${enc}${query}${hash}`;
 }
 // Accept a pasted dev URL in either field: "http://localhost:5173/docs?a=1",
 // "127.0.0.1:5173/docs", ":5173/docs" or "5173/docs" → { port, path }.
@@ -126,7 +145,11 @@ function createPreviewWrapper(tab) {
     try { window.open(location.origin + previewBuildUrl(tab.port, tab.previewPath || '/'), '_blank', 'noopener'); } catch { toast('Open failed', 'error'); }
   });
   bar.querySelector('.preview-copy').addEventListener('click', () => {
-    try { copyText(location.origin + previewBuildUrl(tab.port, tab.previewPath || '/')); toast('Preview URL copied — it carries your access token, share carefully', 'warning'); } catch { toast('Copy failed', 'error'); }
+    const url = location.origin + previewBuildUrl(tab.port, tab.previewPath || '/');
+    const msg = authToken
+      ? 'Preview URL copied — it carries your access token, share carefully'
+      : 'Preview URL copied';
+    copyText(url, { url: true, message: msg, type: authToken ? 'warning' : 'success' });
   });
   bar.querySelector('.preview-status').addEventListener('click', () => checkPreviewHealth(tab, true));
   const keyGo = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
@@ -163,11 +186,16 @@ function wirePreviewNavMessages() {
       const tab = tabs.find(t => t.type === 'preview' && !t.closed && t.iframe && e.source === t.iframe.contentWindow);
       if (!tab) return;
       const prefix = `/api/preview/${tab.port}`;
-      if (pth.startsWith(prefix)) {
+      while (pth === prefix || pth.startsWith(prefix + '/')) {
         pth = pth.slice(prefix.length) || '/';
       }
-      tab.previewPath = pth;
-      if (tab.pathInput && document.activeElement !== tab.pathInput) tab.pathInput.value = pth;
+      const qi = pth.indexOf('?');
+      if (qi !== -1) {
+        const cleaned = stripPreviewInternalParams(pth.slice(qi + 1));
+        pth = pth.slice(0, qi) + (cleaned ? '?' + cleaned : '');
+      }
+      tab.previewPath = pth || '/';
+      if (tab.pathInput && document.activeElement !== tab.pathInput) tab.pathInput.value = tab.previewPath;
       saveTabState();
     } catch {}
   });
@@ -198,7 +226,7 @@ async function checkPreviewHealth(tab, manual) {
   try {
     const ctl = new AbortController();
     const to = setTimeout(() => ctl.abort(), 8000);
-    const r = await fetch(previewBuildUrl(tab.port, '/') + '&_hk=' + Date.now(), { method: 'HEAD', cache: 'no-store', credentials: 'same-origin', signal: ctl.signal });
+    const r = await fetch(previewAppendParam(previewBuildUrl(tab.port, '/'), '_hk', Date.now()), { method: 'HEAD', cache: 'no-store', credentials: 'same-origin', signal: ctl.signal });
     clearTimeout(to);
     const synthetic = r.headers && r.headers.get && r.headers.get('x-webtun-preview-error');
     if (synthetic) {
@@ -239,15 +267,14 @@ function previewNavigate(tab, port, pth) {
   setPreviewStatus(tab, 'unknown');
   rememberPreviewRecent(n, p);
   // Cache-bust so Reload/Go always hits the live app, then hide spinner on load.
-  // previewBuildUrl always carries ?token=, so the cache-buster joins with &.
-  try { tab.iframe.src = previewBuildUrl(n, p) + '&_t=' + Date.now(); } catch {}
+  try { tab.iframe.src = previewAppendParam(previewBuildUrl(n, p), '_t', Date.now()); } catch {}
   try { if (tab.portInput) tab.portInput.value = n; if (tab.pathInput) tab.pathInput.value = p; } catch {}
   saveTabState();
 }
 function previewReload(tab) {
   if (!tab || tab.type !== 'preview' || !tab.iframe) return;
   try { tab.loadingEl.classList.remove('hidden'); } catch {}
-  try { tab.iframe.src = previewBuildUrl(tab.port, tab.previewPath || '/') + '&_t=' + Date.now(); } catch {}
+  try { tab.iframe.src = previewAppendParam(previewBuildUrl(tab.port, tab.previewPath || '/'), '_t', Date.now()); } catch {}
 }
 function newPreviewTab(port, pth, opts = {}) {
   const parsed = parsePreviewTarget(port, pth == null ? '/' : pth);
@@ -473,9 +500,10 @@ async function refreshPortsModal() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ url: `http://127.0.0.1:${pNum}` }),
           });
-          if (r && r.url) {
-            try { await navigator.clipboard.writeText(r.url); } catch {}
-            toast(`Tunnel live (copied): ${r.url}`, 'success');
+          const tunUrl = normalizeTunnelUrl(r);
+          if (tunUrl) {
+            const copied = await copyText(tunUrl, { url: true, silent: true });
+            toast(copied ? `Tunnel live (copied): ${tunUrl}` : `Tunnel live: ${tunUrl}`, 'success');
             if (typeof restoreTunnels === 'function') restoreTunnels();
           } else {
             toast((r && r.error) || 'Failed to start tunnel', 'error');

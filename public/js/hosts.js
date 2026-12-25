@@ -207,7 +207,7 @@ function _runSnippetOnHostWs(host, token, cmd) {
       try { ws?.close(); } catch {}
       resolve({ id: host.id, name: host.name, ok, note: note || '', output: out.trim().slice(-600) });
     };
-    const timer = setTimeout(() => finish(true, 'done'), 2800);
+    const timer = setTimeout(() => finish(out.length > 0, out.length > 0 ? 'timeout (partial output)' : 'timeout'), 2800);
     try {
       ws = new WebSocket(wsUrl);
       ws.binaryType = 'arraybuffer';
@@ -380,21 +380,31 @@ function renderLpHosts() {
   if (!listEl || !card) return;
   if (!savedHosts.length) {
     listEl.innerHTML = '<div class="lp-empty">No remote servers yet. Click Manage to add another WebTun host.</div>';
+    if (typeof applyLpLayout === 'function') applyLpLayout();
+    if (typeof applyLpFilter === 'function') applyLpFilter();
     return;
   }
   listEl.innerHTML = savedHosts.slice(0, 6).map(h => {
     const st = hostHealthMap.get(h.id);
     const dotCls = st && st.online ? 'host-dot online' : (st && !st.checking ? 'host-dot offline' : 'host-dot');
+    const statusTxt = st && st.online ? 'online' : (st && !st.checking ? 'offline' : 'unchecked');
+    const latTxt = st && Number.isFinite(st.latencyMs) ? `${Math.round(st.latencyMs)}ms` : '';
+    const verTxt = st && st.version ? `v${String(st.version).replace(/^v/, '')}` : '';
     const drift = st && st.version && _hasVersionDrift(st.version);
     const swatch = /^#[0-9a-fA-F]{3,8}$/.test(h.color || '') ? h.color : '#7aa2f7';
-    return `<button class="lp-host-item" data-action="host-switch" data-url="${esc(h.url)}">
-      <span class="host-swatch" style="background:${swatch}"></span>
-      <span class="${dotCls}"></span>
+    const shortUrl = h.url.replace(/^https?:\/\//, '');
+    const tip = [h.name, h.url, statusTxt, verTxt, latTxt].filter(Boolean).join(' · ');
+    const search = `${h.name} ${h.url} ${shortUrl} ${verTxt} ${statusTxt}`.toLowerCase();
+    return `<button type="button" class="lp-host-item" data-action="host-switch" data-url="${esc(h.url)}" data-lp-search="${esc(search)}" title="${esc(tip)}">
+      <span class="host-swatch" style="background:${swatch}" aria-hidden="true"></span>
+      <span class="${dotCls}" aria-hidden="true"></span>
       <span class="lp-host-name">${esc(h.name)}</span>
-      ${drift ? '<span class="svc-badge warn">drift</span>' : ''}
-      <span class="lp-host-url">${esc(h.url.replace(/^https?:\/\//, ''))}</span>
+      ${drift ? '<span class="lp-row-meta is-warn">drift</span>' : ''}
+      <span class="lp-host-url">${esc(latTxt || shortUrl)}</span>
     </button>`;
   }).join('');
+  if (typeof applyLpLayout === 'function') applyLpLayout();
+  if (typeof applyLpFilter === 'function') applyLpFilter();
 }
 
 uiActions.register('click', {

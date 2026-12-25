@@ -735,8 +735,7 @@ function copySshConfigRecipe() {
   const port = sshEffectivePort(_sshStatus);
   const host = hosts[0] ? hosts[0].value : 'server-ip';
   const snippet = `Host webtun\n  HostName ${host}\n  Port ${port}\n  User ${user}\n  IdentityFile ~/.ssh/webtun-key\n  IdentitiesOnly yes\n`;
-  copyText(snippet);
-  toast('Copied ~/.ssh/config recipe to clipboard', 'success');
+  copyText(snippet, { message: 'Copied ~/.ssh/config recipe to clipboard' });
 }
 
 function openSshUri() {
@@ -748,8 +747,7 @@ function openSshUri() {
   try {
     window.location.href = uri;
   } catch {
-    copyText(uri);
-    toast('Copied ' + uri, 'info');
+    copyText(uri, { url: true, message: 'Copied ' + uri, type: 'info' });
   }
 }
 

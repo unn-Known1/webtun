@@ -72,9 +72,22 @@
   }
   if (!sid) { status.textContent = 'Missing checkout session.'; return; }
   copyBtn.onclick = function () {
-    var t = keyEl.textContent || '';
-    if (navigator.clipboard) navigator.clipboard.writeText(t).then(function () { copyBtn.textContent = 'Copied'; status.textContent = 'License key copied.'; }, function () { status.textContent = 'Copy failed. Select the key above and copy it manually.'; });
-    else status.textContent = 'Select the key above and copy it manually.';
+    var t = (keyEl.textContent || '').replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, '').trim();
+    if (!t) return;
+    function fallback() {
+      var ta = document.createElement('textarea');
+      ta.value = t; ta.readOnly = true; ta.setAttribute('aria-hidden', 'true');
+      ta.style.cssText = 'position:fixed;top:0;left:-9999px;width:1px;height:1px;opacity:0;';
+      document.body.appendChild(ta);
+      var ok = false;
+      try { ta.focus(); ta.select(); ta.setSelectionRange(0, t.length); ok = !!document.execCommand('copy'); } catch (e) { ok = false; }
+      ta.remove();
+      if (ok) { copyBtn.textContent = 'Copied'; status.textContent = 'License key copied.'; }
+      else { status.textContent = 'Copy failed. Select the key above and copy it manually.'; }
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(t).then(function () { copyBtn.textContent = 'Copied'; status.textContent = 'License key copied.'; }, fallback);
+    } else fallback();
   };
   retryBtn.onclick = function () { tries = 0; retryBtn.style.display = 'none'; fetchKey(); };
   fetchKey();

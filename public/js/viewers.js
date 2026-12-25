@@ -130,7 +130,7 @@ async function openPdfViewer(path) {
   // Load PDF.js immediately without confirmation (cached after first load)
   if (!window.pdfjsLib) {
     const t = toast('Loading PDF viewer…', 'info');
-    try { await loadPdfJs(); t.remove(); } catch (e) { t.remove(); toast('Failed to load PDF viewer: ' + e.message, 'error'); return; }
+    try { await loadPdfJs(); t?.remove(); } catch (e) { t?.remove(); toast('Failed to load PDF viewer: ' + e.message, 'error'); return; }
   }
   if (myGen !== _pdfRenderGen) return;
   try {
@@ -171,7 +171,7 @@ async function openPdfViewer(path) {
     }
     if (myGen !== _pdfRenderGen) return;
     const lib = window.pdfjsLib;
-    const loadingTask = lib.getDocument({ data: buf });
+    const loadingTask = lib.getDocument({ data: buf, isEvalSupported: false });
     const doc = await loadingTask.promise;
     if (myGen !== _pdfRenderGen) { try { doc.destroy(); } catch {} return; }
     _pdfDoc = doc;
@@ -562,7 +562,7 @@ async function openEpubViewer(path) {
   document.getElementById('epub-loc').textContent = 'Loading…';
   if (!window.ePub) {
     const t = toast('Loading EPUB viewer…', 'info');
-    try { await loadEpubJs(); t.remove(); } catch (e) { t.remove(); toast('Failed to load EPUB viewer: ' + e.message, 'error'); return; }
+    try { await loadEpubJs(); t?.remove(); } catch (e) { t?.remove(); toast('Failed to load EPUB viewer: ' + e.message, 'error'); return; }
   }
   if (window.innerWidth > 768) {
     document.getElementById('content').classList.add('editor-open');
@@ -597,8 +597,14 @@ async function openEpubViewer(path) {
     _epubPath = path;
     const book = window.ePub(arrayBuffer, { openAs: 'binary', encoding: 'binary', store: false });
     _epubBook = book;
-    // Listen for openFailed
-    book.on('openFailed', (e) => { console.warn('EPUB openFailed', e); throw e; });
+    // Listen for openFailed without throwing asynchronously from EventEmitter
+    book.on('openFailed', (e) => {
+      console.warn('EPUB openFailed', e);
+      if (myGen !== _epubGen) return;
+      const loc = document.getElementById('epub-loc');
+      if (loc) loc.textContent = 'Error';
+      if (typeof toast === 'function') toast('EPUB open failed: ' + ((e && e.message) || e), 'error');
+    });
     // Ensure container is visible and has layout before renderTo
     await new Promise(r => requestAnimationFrame(r));
     if (myGen !== _epubGen) return;
@@ -681,6 +687,7 @@ function cleanupDocViewers() {
   const epubView = document.getElementById('epub-view');
   if (epubView) epubView.innerHTML = '';
   // Office (DOCX/XLSX, read-only)
+  if (window._officeLazyObserver) { try { window._officeLazyObserver.disconnect(); } catch {} window._officeLazyObserver = null; }
   _officeGen++;
   _officePath = '';
   const officeViewer = document.getElementById('office-viewer');
@@ -865,6 +872,7 @@ async function renderOfficeDocx(buf) {
   const content = document.getElementById('office-content');
   content.innerHTML = '';
   content.appendChild(wrap);
+  if (window._officeLazyObserver) { try { window._officeLazyObserver.disconnect(); } catch {} window._officeLazyObserver = null; }
   if (lazyImgs.length && typeof IntersectionObserver !== 'undefined') {
     const rootEl = document.getElementById('office-wrap') || null;
     const io = new IntersectionObserver(entries => {
@@ -878,6 +886,7 @@ async function renderOfficeDocx(buf) {
         io.unobserve(im);
       }
     }, { root: rootEl, rootMargin: '250px' });
+    window._officeLazyObserver = io;
     lazyImgs.forEach(im => io.observe(im));
   } else {
     lazyImgs.forEach(im => { if (im.dataset.lazySrc) { im.src = im.dataset.lazySrc; delete im.dataset.lazySrc; } });

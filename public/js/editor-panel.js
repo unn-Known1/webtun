@@ -255,6 +255,7 @@ function releasePanelSurface() {
 
 async function openFileEditor(path, opts = {}) {
   const request = ++_panelOpenRequest;
+  if (typeof recordRecentFile === 'function') recordRecentFile(path);
   if (isImageFile(path)) { openImageViewer(path); return; }
   // Already open as its own tab? Focus that tab rather than opening a second editor
   // on the same path.
@@ -318,6 +319,7 @@ async function showTextInPanel(path, content, original, history, mtime, size, in
   // resolve below. Without it the first call resumes after the await and
   // writes buffer A into path B on the next Save.
   const myGen = ++_panelGen;
+  if (typeof recordRecentFile === 'function') recordRecentFile(path);
   const buffer = panelState.open(path, { content, original, mtime, size }, incomingBuffer);
   panelState.onChange = () => {
     paintEditorDirty();
@@ -614,7 +616,7 @@ async function refreshPanelDiskSnapshot() { await refreshEditorDiskSnapshot(pane
 async function fetchDiskContent(path) {
   const r = await api(`/api/files/read?path=${encodeURIComponent(path)}`);
   if (r.error) return { error: r.error };
-  return { content: r.content, mtime: r.mtime != null ? String(r.mtime) : null, size: typeof r.length === 'number' ? r.length : null };
+  return { content: r.content, mtime: r.mtime != null ? String(r.mtime) : null, size: typeof r.size === 'number' ? r.size : (typeof r.length === 'number' ? r.length : null) };
 }
 
 // The panel never had a Reload button; the "Changed on disk" status is its

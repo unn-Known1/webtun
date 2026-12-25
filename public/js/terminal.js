@@ -482,14 +482,18 @@ function connectWebSocket(tab, isReconnect = false) {
                 handleOsc52(value, tab);
               } else if (code === '9') {
                 // OSC 9: iTerm2/ConEmu desktop notification (\x1b]9;Message\x07)
-                if (value && typeof toast === 'function') {
+                const nowMs = Date.now();
+                if (value && typeof toast === 'function' && (!tab._lastOscNotify || nowMs - tab._lastOscNotify >= 1500)) {
+                  tab._lastOscNotify = nowMs;
                   const tag = tab.title || 'Term';
                   toast(`[${tag}] ${value}`, 'info');
                 }
               } else if (code === '777') {
                 // OSC 777: rxvt-unicode notification (\x1b]777;notify;Title;Message\x07)
                 const parts = value.split(';');
-                if (parts[0] === 'notify' && typeof toast === 'function') {
+                const nowMs = Date.now();
+                if (parts[0] === 'notify' && typeof toast === 'function' && (!tab._lastOscNotify || nowMs - tab._lastOscNotify >= 1500)) {
+                  tab._lastOscNotify = nowMs;
                   const title = parts[1] || '';
                   const msg = parts.slice(2).join(';') || title || 'Notification';
                   const tag = tab.title || 'Term';
@@ -1031,15 +1035,14 @@ function initTerminal(tab) {
   });
   tab.resizeObserver.observe(tab.wrapper);
 
-  // Copy selection to clipboard using modern API
+  // Copy selection to clipboard using modern API with fallback
   term.element.addEventListener('copy', e => {
-    const sel = term.getSelection();
+    let sel = term.getSelection();
     if (sel) {
+      sel = sel.split('\n').map(l => l.replace(/[ \t]+$/, '')).join('\n');
       e.preventDefault();
-      navigator.clipboard.writeText(sel).then(() => {
-        toast('Copied to clipboard', 'success');
-      }).catch(() => {
-        document.execCommand('copy');
+      writeClipboardText(sel).then(ok => {
+        toast(ok ? 'Copied to clipboard' : 'Copy failed', ok ? 'success' : 'error');
       });
     }
   });
@@ -2131,22 +2134,8 @@ function copyTermSelection() {
   let sel = tab.term.getSelection();
   if (sel) {
     sel = sel.split('\n').map(l => l.replace(/[ \t]+$/, '')).join('\n');
-    navigator.clipboard.writeText(sel).then(() => {
-      toast('Copied to clipboard', 'success', { log: false });
-    }).catch(() => {
-      try {
-        const ta = document.createElement('textarea');
-        ta.value = sel;
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        document.body.removeChild(ta);
-        toast('Copied to clipboard', 'success', { log: false });
-      } catch {
-        toast('Copy failed', 'error', { log: false });
-      }
+    writeClipboardText(sel).then(ok => {
+      toast(ok ? 'Copied to clipboard' : 'Copy failed', ok ? 'success' : 'error', { log: false });
     });
     tab.term.clearSelection();
     hideTermSelectionBar();
@@ -2391,10 +2380,9 @@ function copyLastCommandOutput(targetTab) {
     toast('Last command produced no output', 'info');
     return;
   }
-  navigator.clipboard.writeText(text).then(() => {
-    toast(`Copied ${out.length} line${out.length === 1 ? '' : 's'} of command output`, 'success');
-  }).catch(() => {
-    toast('Failed to copy output', 'error');
+  writeClipboardText(text).then(ok => {
+    if (ok) toast(`Copied ${out.length} line${out.length === 1 ? '' : 's'} of command output`, 'success');
+    else toast('Failed to copy output', 'error');
   });
 }
 

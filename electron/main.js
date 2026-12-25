@@ -86,6 +86,7 @@ ipcMain.handle('check-for-updates', async (event) => {
 });
 
 let mainWindow;
+let allowedMainOrigin = '';
 let serverProcess;
 let PORT = (() => {
   const p = parseInt(process.env.PORT, 10);
@@ -324,11 +325,12 @@ function createWindow() {
   Menu.setApplicationMenu(menu);
 
   const localOrigin = `http://127.0.0.1:${PORT}`;
+  allowedMainOrigin = localOrigin;
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.webContents.on('will-navigate', (event, url) => {
     try {
       const target = new URL(url);
-      if (target.origin !== localOrigin) {
+      if (target.origin !== allowedMainOrigin) {
         event.preventDefault();
       }
     } catch {
@@ -365,10 +367,14 @@ function stopServerProcess() {
   // Windows SIGTERM is best-effort — fall back to taskkill so a stuck child
   // cannot hold the port across the EADDRINUSE retry loop either.
   if (process.platform === 'win32' && child.pid) {
-    try {
-      const { execFileSync } = require('child_process');
-      execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
-    } catch {}
+    setTimeout(() => {
+      try {
+        if (child.exitCode === null) {
+          const { execFileSync } = require('child_process');
+          execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+        }
+      } catch {}
+    }, 1500).unref();
   }
 }
 
@@ -481,13 +487,16 @@ ipcMain.handle('hosts:probe', async (event, rawUrl) => {
 ipcMain.handle('hosts:switch', (event, rawUrl) => {
   if (!isLocalRenderer(event)) return false;
   if (!isAllowedHostUrl(rawUrl) || !mainWindow) return false;
-  mainWindow.loadURL(String(rawUrl));
+  const target = new URL(String(rawUrl));
+  allowedMainOrigin = target.origin;
+  mainWindow.loadURL(target.toString());
   return true;
 });
 
 ipcMain.handle('hosts:openWindow', (event, rawUrl) => {
   if (!isLocalRenderer(event)) return false;
   if (!isAllowedHostUrl(rawUrl)) return false;
+  const target = new URL(String(rawUrl));
   const win = new BrowserWindow({
     width: 1100,
     height: 700,
@@ -505,6 +514,14 @@ ipcMain.handle('hosts:openWindow', (event, rawUrl) => {
       navigateOnDragDrop: false,
     }
   });
-  win.loadURL(String(rawUrl));
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (navEvent, url) => {
+    try {
+      if (new URL(url).origin !== target.origin) navEvent.preventDefault();
+    } catch {
+      navEvent.preventDefault();
+    }
+  });
+  win.loadURL(target.toString());
   return true;
 });

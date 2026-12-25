@@ -393,7 +393,7 @@ function toggleTabListMenu(e) {
     if (search) {
       search.value = '';
       search.oninput = () => renderTabListMenu(search.value);
-      setTimeout(() => { try { search.focus(); } catch {} }, 40);
+      if (!isMobile) setTimeout(() => { try { search.focus(); } catch {} }, 40);
     }
   } catch (e) { console.warn('toggleTabListMenu failed:', e); }
 }
@@ -827,14 +827,17 @@ function setupTabInlineRename(tabTitleSpan, tab) {
     span.replaceWith(input);
     input.focus();
     input.select();
+    let finished = false;
     const done = () => {
+      if (finished) return;
+      finished = true;
       const val = input.value.trim() || tab.title;
       tab.title = val;
       try { tab.el?.querySelector('.tab-close')?.setAttribute('aria-label', 'Close ' + val); } catch {}
       const newSpan = document.createElement('span');
       newSpan.className = 'tab-title';
       newSpan.textContent = val;
-      input.replaceWith(newSpan);
+      if (input.isConnected) input.replaceWith(newSpan);
       // The replacement span is a fresh node: re-wire rename onto it, or the
       // renamed tab silently loses dblclick/long-press rename.
       try { setupTabInlineRename(newSpan, tab); } catch {}

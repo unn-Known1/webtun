@@ -540,19 +540,15 @@ function toast(msg, type = 'info', opts = {}) {
   copyBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
   copyBtn.addEventListener('click', (e) => {
     e.stopPropagation();
-    try {
-      const p = navigator.clipboard?.writeText?.(msg);
-      const done = () => {
-        copyBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>';
-        copyBtn.style.color = 'var(--green)';
-        setTimeout(() => {
-          copyBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
-          copyBtn.style.color = '';
-        }, 1200);
-      };
-      if (p && typeof p.then === 'function') p.then(done).catch(() => {});
-      else done();
-    } catch {}
+    writeClipboardText(msg).then(ok => {
+      if (!ok) return;
+      copyBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>';
+      copyBtn.style.color = 'var(--green)';
+      setTimeout(() => {
+        copyBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+        copyBtn.style.color = '';
+      }, 1200);
+    });
   });
   actionsWrap.appendChild(copyBtn);
 
@@ -790,10 +786,7 @@ function renderNotifPanel() {
     copyBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
     copyBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      try {
-        navigator.clipboard.writeText(n.msg);
-        toast('Copied notification text', 'info', { log: false });
-      } catch {}
+      copyText(n.msg, { message: 'Copied notification text', type: 'info', toastOpts: { log: false } });
     });
     actions.appendChild(copyBtn);
 
@@ -1169,9 +1162,13 @@ function setupFileListTouch() {
   }, { passive: true });
 }
 
-function showPinScreen() {
-  if (!window._appUnlocked && !tabs.length) return; // late 401 must not erase a typed PIN
+function showPinScreen(opts) {
+  const force = !!(opts && opts.force);
+  if (!force && !window._appUnlocked && !tabs.length) return; // late 401 must not erase a typed PIN
   window._appUnlocked = false;
+  try { if (typeof stopPendingPoll === 'function') stopPendingPoll(); } catch {}
+  try { if (typeof stopLiveFileEvents === 'function') stopLiveFileEvents(); } catch {}
+  try { if (typeof openFileWatchTimer !== 'undefined' && openFileWatchTimer) { clearInterval(openFileWatchTimer); openFileWatchTimer = null; } } catch {}
   try { if (typeof window._clearHostSessionTokens === 'function') window._clearHostSessionTokens(); } catch {}
   lastFocusedElement = null;
   if (typeof _focusStack !== 'undefined') _focusStack.length = 0;

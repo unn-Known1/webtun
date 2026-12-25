@@ -148,7 +148,7 @@ function parseArgs(argv) {
             console.warn('Warning: --pin-file is readable by group/others (recommend chmod 600).');
           }
         }
-        const pin = fs.readFileSync(raw, 'utf8').trim();
+        const pin = fs.readFileSync(raw, 'utf8').replace(/\r?\n$/, '');
         if (!pin) throw new Error('PIN file is empty');
         process.env.PIN = pin;
       } catch (e) {
@@ -372,6 +372,16 @@ let listenPort = opts.port || PORT;
 
 function boot(port, allowPortFallback) {
   return startServer({ ...opts, port }).then((srv) => {
+    if (opts.ssh) {
+      try {
+        const { _loadState, _saveState } = require('../lib/ssh');
+        const st = _loadState();
+        if (!st.enabled) {
+          st.enabled = true;
+          _saveState(undefined, st);
+        }
+      } catch {}
+    }
     if (!opts.tunnel) return;
     return waitForServer(port, opts.host).then(up => {
       if (!up) {
@@ -411,18 +421,6 @@ function boot(port, allowPortFallback) {
     console.error('Failed to start server:', err.message);
     process.exit(1);
   });
-}
-
-// If --ssh flag was passed, ensure the master feature switch is enabled in state
-if (opts.ssh) {
-  try {
-    const { _loadState, _saveState } = require('../lib/ssh');
-    const st = _loadState();
-    if (!st.enabled) {
-      st.enabled = true;
-      _saveState(undefined, st);
-    }
-  } catch {}
 }
 
 // Only auto-move ports when the port was implicit (default or $PORT) — an

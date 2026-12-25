@@ -113,7 +113,8 @@
     const handle = document.getElementById('editor-resize-handle');
     if (handle) handle.style.cursor = isHoriz ? 'col-resize' : 'row-resize';
     if (split.size) {
-      const val = String(split.size).endsWith('px') ? String(split.size) : `${split.size}px`;
+      const raw = String(split.size).trim();
+      const val = /^\d+(\.\d+)?$/.test(raw) ? `${raw}px` : raw;
       document.documentElement.style.setProperty('--editor-size', val);
       try {
         safeStorage.setItem(isHoriz ? 'wt-editor-width' : 'wt-editor-height', val.replace(/px$/, ''));

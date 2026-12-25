@@ -113,6 +113,7 @@
       <div id="pin-error" role="alert"></div>
       <div class="pin-actions">
         <button type="submit" class="btn btn-primary" id="pin-unlock-btn" data-action="submit-pin">Unlock</button>
+        <button type="button" class="btn btn-ghost" id="pin-cancel-pending-btn" data-action="cancel-pending-login" hidden>Cancel request</button>
         <button type="button" class="btn btn-ghost" id="pin-passkey-btn" data-action="login-with-passkey" hidden>Sign in with Passkey</button>
       </div>
       <div class="pin-hint">Protected by PIN • WebTun</div>
@@ -603,46 +604,168 @@
       <div id="term-zoom-hud" class="term-zoom-hud" aria-hidden="true" style="display:none">14px</div>
       <div id="editor-split-area">
         <div id="terminals">
-          <div id="launchpad" aria-hidden="true">
+          <div id="launchpad" role="region" aria-label="Home dashboard" aria-hidden="true">
             <div class="lp-inner">
-              <div class="lp-logo" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline class="draw" pathLength="1" points="4 17 10 11 4 5"/><line class="draw d2" pathLength="1" x1="12" y1="19" x2="20" y2="19"/></svg></div>
-              <div class="lp-title">WebTun</div>
-              <div class="lp-tag">Your server, one tab away.</div>
-              <div class="lp-host" id="lp-host">—</div>
-              <div class="lp-pulse" id="lp-pulse" aria-live="off"></div>
-              <div class="lp-spark-wrap">
-                <canvas id="lp-spark" width="220" height="44" aria-hidden="true"></canvas>
-                <div class="lp-spark-ranges" role="group" aria-label="Pulse history range">
-                  <button type="button" class="lp-spark-range active" data-range="15m" aria-pressed="true" data-action="lp-spark-range">15m</button>
-                  <button type="button" class="lp-spark-range" data-range="1h" aria-pressed="false" data-action="lp-spark-range">1h</button>
-                  <button type="button" class="lp-spark-range" data-range="24h" aria-pressed="false" data-action="lp-spark-range">24h</button>
+              <div class="lp-head">
+                <div class="lp-brand">
+                  <div class="lp-logo" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline class="draw" pathLength="1" points="4 17 10 11 4 5"/><line class="draw d2" pathLength="1" x1="12" y1="19" x2="20" y2="19"/></svg></div>
+                  <div class="lp-brand-copy">
+                    <div class="lp-title-row">
+                      <span class="lp-title">WebTun</span>
+                      <span class="lp-host-sep" aria-hidden="true">·</span>
+                      <span class="lp-host" id="lp-host">—</span>
+                    </div>
+                    <div class="lp-tag">Your server, one tab away.</div>
+                  </div>
+                </div>
+                <div class="lp-head-actions">
+                  <button type="button" class="btn btn-primary lp-new" data-action="new-tab">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                    <span>New terminal</span>
+                  </button>
+                  <button type="button" id="lp-customize-btn" class="btn btn-ghost lp-util-btn" data-action="lp-toggle-customize" aria-expanded="false" aria-controls="lp-customize-panel" title="Customize Home cards">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+                    <span>Customize</span>
+                  </button>
+                  <button type="button" class="btn btn-ghost lp-util-btn lp-close-pinned" data-action="lp-close-pinned" title="Return to active tab (Esc)" aria-label="Return to active tab">
+                    <span>Back</span>
+                  </button>
                 </div>
               </div>
-              <div class="lp-today" id="lp-today"></div>
-              <button class="btn btn-primary lp-new" data-action="new-tab"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>New terminal</button>
-              <div class="lp-quick">
-                <button class="btn btn-ghost" data-action="open-terminal-sessions-modal" title="List & connect terminal sessions (Alt+S)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>Sessions</button>
-                <button class="btn btn-ghost" data-action="lp-open-explorer" title="Toggle File Explorer (Ctrl+B)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>Explorer</button>
-                <button class="btn btn-ghost" data-action="toggle-cmd-lib" title="Snippets & Command Library"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>Snippets</button>
+
+              <div class="lp-vitals-band">
+                <div class="lp-pulse" id="lp-pulse" aria-live="off"></div>
+                <div class="lp-spark-row">
+                  <div class="lp-spark-wrap">
+                    <canvas id="lp-spark" width="280" height="44" role="img" aria-label="CPU usage history"></canvas>
+                    <div id="lp-spark-tip" class="lp-spark-tip" aria-hidden="true"></div>
+                  </div>
+                  <div class="lp-spark-side">
+                    <div class="lp-spark-meta" id="lp-spark-meta"></div>
+                    <div class="lp-spark-ranges" role="group" aria-label="Pulse history range">
+                      <button type="button" class="lp-spark-range active" data-range="15m" aria-pressed="true" data-action="lp-spark-range">15m</button>
+                      <button type="button" class="lp-spark-range" data-range="1h" aria-pressed="false" data-action="lp-spark-range">1h</button>
+                      <button type="button" class="lp-spark-range" data-range="24h" aria-pressed="false" data-action="lp-spark-range">24h</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="lp-today" id="lp-today"></div>
               </div>
-              <div class="lp-cols">
-                <div class="lp-card"><h3>Recent commands</h3><div id="lp-cmds"></div></div>
-                <div class="lp-card">
+
+              <div class="lp-toolbar">
+                <div class="lp-search-wrap">
+                  <svg class="lp-search-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                  <input id="lp-search" type="search" placeholder="Search commands, sessions, places, files, ports…" aria-label="Filter home dashboard" autocomplete="off" spellcheck="false" data-input-action="lp-search-input" data-keydown-action="lp-search-keydown">
+                  <kbd class="lp-search-kbd" aria-hidden="true">/</kbd>
+                  <button type="button" id="lp-search-clear" class="lp-search-clear" data-action="lp-search-clear" aria-label="Clear filter" hidden>
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                  </button>
+                </div>
+                <div class="lp-quick">
+                  <button type="button" class="btn btn-ghost" data-action="open-terminal-sessions-modal" title="List & connect terminal sessions (Alt+S)">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+                    <span>Sessions</span>
+                  </button>
+                  <button type="button" class="btn btn-ghost" data-action="lp-open-explorer" title="Toggle File Explorer (Ctrl+B)">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                    <span>Explorer</span>
+                  </button>
+                  <button type="button" class="btn btn-ghost" data-action="toggle-cmd-lib" title="Snippets & Command Library">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+                    <span>Snippets</span>
+                  </button>
+                  <button type="button" class="btn btn-ghost" data-action="open-services-panel" title="Docker, systemd & scheduled jobs">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><line x1="6" y1="6.5" x2="6.01" y2="6.5"/><line x1="6" y1="17.5" x2="6.01" y2="17.5"/></svg>
+                    <span>Services</span>
+                  </button>
+                </div>
+              </div>
+
+              <div id="lp-customize-panel" class="lp-card lp-customize-panel" hidden>
+                <div class="lp-card-heading">
+                  <h3>Customize Home cards</h3>
+                  <button type="button" class="btn btn-ghost lp-card-action" data-action="lp-reset-layout">Reset default</button>
+                </div>
+                <div id="lp-customize-list" class="lp-customize-list"></div>
+              </div>
+
+              <div id="lp-pinned-strip" class="lp-pinned-strip" hidden>
+                <span class="lp-pinned-label">Pinned</span>
+                <div id="lp-pinned-items" class="lp-pinned-items"></div>
+              </div>
+
+              <div id="lp-alerts-card" class="lp-card lp-alerts-card" hidden>
+                <div class="lp-card-heading">
+                  <h3>System status</h3>
+                  <div class="lp-card-head-actions">
+                    <button type="button" class="btn btn-ghost lp-card-action" data-action="open-system-stats">Stats</button>
+                    <button type="button" class="btn btn-ghost lp-card-action" data-action="open-services-panel">Services</button>
+                  </div>
+                </div>
+                <div id="lp-alerts-list" class="lp-alerts-list"></div>
+              </div>
+
+              <div id="lp-cols" class="lp-cols">
+                <section class="lp-card" data-lp-card="cmds" aria-labelledby="lp-h-cmds">
                   <div class="lp-card-heading">
-                    <h3>Active sessions</h3>
-                    <button class="btn btn-ghost lp-card-action" data-action="open-terminal-sessions-modal">View all</button>
+                    <h3 id="lp-h-cmds">Recent commands</h3>
+                    <button type="button" class="btn btn-ghost lp-card-action" data-action="toggle-cmd-lib">Library</button>
+                  </div>
+                  <div id="lp-cmds"></div>
+                </section>
+                <section class="lp-card" data-lp-card="sessions" aria-labelledby="lp-h-sessions">
+                  <div class="lp-card-heading">
+                    <h3 id="lp-h-sessions">Active sessions</h3>
+                    <button type="button" class="btn btn-ghost lp-card-action" data-action="open-terminal-sessions-modal">View all</button>
                   </div>
                   <div id="lp-sessions"></div>
-                </div>
-                <div class="lp-card"><h3>Places</h3><div id="lp-places"></div></div>
-                <div class="lp-card" id="lp-hosts-card">
+                </section>
+                <section class="lp-card" data-lp-card="places" aria-labelledby="lp-h-places">
                   <div class="lp-card-heading">
-                    <h3>Servers</h3>
-                    <button class="btn btn-ghost lp-card-action" data-action="open-hosts-modal">Manage</button>
+                    <h3 id="lp-h-places">Places</h3>
+                    <button type="button" class="btn btn-ghost lp-card-action" data-action="lp-open-explorer">Explorer</button>
+                  </div>
+                  <div id="lp-places"></div>
+                </section>
+                <section class="lp-card" data-lp-card="files" aria-labelledby="lp-h-files">
+                  <div class="lp-card-heading">
+                    <h3 id="lp-h-files">Recent files</h3>
+                    <button type="button" class="btn btn-ghost lp-card-action" data-action="lp-open-explorer">Browse</button>
+                  </div>
+                  <div id="lp-files"></div>
+                </section>
+                <section class="lp-card" data-lp-card="ports" aria-labelledby="lp-h-ports">
+                  <div class="lp-card-heading">
+                    <h3 id="lp-h-ports">Ports &amp; tunnels</h3>
+                    <button type="button" class="btn btn-ghost lp-card-action" data-action="new-preview-prompt">Preview</button>
+                  </div>
+                  <div id="lp-ports"></div>
+                </section>
+                <section class="lp-card" data-lp-card="workspaces" aria-labelledby="lp-h-workspaces">
+                  <div class="lp-card-heading">
+                    <h3 id="lp-h-workspaces">Workspaces</h3>
+                    <button type="button" class="btn btn-ghost lp-card-action" data-action="open-workspace-presets">Manage</button>
+                  </div>
+                  <div id="lp-workspaces"></div>
+                </section>
+                <section class="lp-card" id="lp-hosts-card" data-lp-card="hosts" aria-labelledby="lp-h-hosts">
+                  <div class="lp-card-heading">
+                    <h3 id="lp-h-hosts">Servers</h3>
+                    <button type="button" class="btn btn-ghost lp-card-action" data-action="open-hosts-modal">Manage</button>
                   </div>
                   <div id="lp-hosts-list"></div>
-                </div>
+                </section>
               </div>
+
+              <div id="lp-add-host-row" class="lp-add-host-row" hidden>
+                <button type="button" class="btn btn-ghost lp-card-action" data-action="open-hosts-modal">Add remote server</button>
+              </div>
+
+              <div id="lp-search-empty" class="lp-card lp-search-empty" hidden>
+                <div class="lp-empty">No matches on Home for "<span id="lp-search-empty-q"></span>".</div>
+                <button type="button" class="btn btn-ghost sm" data-action="open-command-palette">Search everywhere (Ctrl+K)</button>
+              </div>
+
               <div id="lp-checklist" class="lp-card lp-checklist" style="display:none">
                 <div class="lp-card-heading">
                   <h3>Getting started <span id="lp-checklist-meta" class="lp-checklist-meta"></span></h3>
@@ -650,7 +773,8 @@
                 </div>
                 <div id="lp-checklist-items" class="lp-checklist-items"></div>
               </div>
-              <div class="lp-hint">Enter for a new terminal · press 1–6 to run a recent · tabs and sessions survive reloads</div>
+
+              <div class="lp-hint" id="lp-hint">Enter new terminal · / search · 1–6 run recent · Esc back</div>
             </div>
           </div>
         </div>
@@ -1507,34 +1631,31 @@
      position:fixed descendants — a nested sheet was positioned relative to the
      36px tab bar and rendered off-screen (the tap only showed the scrim). -->
 <div id="tab-list-menu" role="menu" aria-label="Open tabs" style="display:none">
-  <div class="tab-list-head" style="display:flex;align-items:center;justify-content:space-between;padding:4px 4px 8px;border-bottom:1px solid var(--border);margin-bottom:6px">
-    <span style="font-size:13px;font-weight:700;display:flex;align-items:center;gap:6px">
+  <div class="tab-list-head">
+    <span class="tab-list-title">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
       <span>Open Tabs</span>
-      <span aria-hidden="true" style="color:var(--fg3);font-weight:400">·</span>
-      <span id="tab-list-title-count" style="font-size:11px;font-family:var(--font);font-weight:500;color:var(--fg3)">1</span>
+      <span class="tab-list-sep" aria-hidden="true">·</span>
+      <span id="tab-list-title-count">1</span>
     </span>
-    <div style="display:flex;align-items:center;gap:4px">
-      <button class="btn btn-ghost" data-action="hide-tab-menus" style="height:28px;padding:0 8px;font-size:11px;display:flex;align-items:center;gap:4px;color:var(--accent)" title="Active Terminal Sessions">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg> Sessions
-      </button>
-      <button class="btn btn-ghost" data-action="hide-tab-menus-2" style="height:28px;padding:0 8px;font-size:11px;display:flex;align-items:center;gap:4px" title="New Terminal">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Terminal
-      </button>
-      <button class="btn btn-ghost" data-action="hide-tab-menus-3" style="height:28px;padding:0 8px;font-size:11px;display:flex;align-items:center;gap:4px" title="New Preview">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg> Preview
-      </button>
-      <button class="icon-btn" data-action="hide-tab-menus-4" style="width:26px;height:26px;min-width:26px;min-height:26px;margin-left:4px" title="Close" aria-label="Close">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-      </button>
-    </div>
+    <button class="icon-btn tab-list-head-close" data-action="hide-tab-menus-4" title="Close" aria-label="Close">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
   </div>
   <input id="tab-list-search" type="text" placeholder="Filter tabs…" aria-label="Filter tabs" autocomplete="off">
   <div id="tab-list-items" role="group"></div>
-  <div class="tab-list-foot" style="padding:6px 4px 2px;border-top:1px solid var(--border);margin-top:6px;display:flex;gap:6px">
-    <button class="btn btn-ghost" data-action="hide-tab-menus" style="flex:1;height:30px;font-size:11.5px;color:var(--accent);justify-content:center;gap:6px">
+  <div class="tab-list-foot">
+    <button class="btn btn-ghost tab-list-action is-accent" data-action="hide-tab-menus" title="Active Terminal Sessions">
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
-      All Terminal Sessions…
+      <span>Sessions</span>
+    </button>
+    <button class="btn btn-ghost tab-list-action" data-action="hide-tab-menus-2" title="New Terminal">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      <span>Terminal</span>
+    </button>
+    <button class="btn btn-ghost tab-list-action" data-action="hide-tab-menus-3" title="New Preview">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+      <span>Preview</span>
     </button>
   </div>
 </div>

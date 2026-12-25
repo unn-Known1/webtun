@@ -10,7 +10,9 @@ function saveBookmarks(bm) {
   safeStorage.setItem('wt-bookmarks', JSON.stringify(bm));
   renderBookmarks();
   if (window._appUnlocked && authToken) {
-    api('/api/bookmarks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bookmarks: bm }) }).catch(() => {});
+    api('/api/bookmarks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bookmarks: bm }) })
+      .then(r => { if (r && r.error && typeof toast === 'function') toast('Could not sync bookmarks: ' + r.error, 'warning'); })
+      .catch(e => { if (typeof toast === 'function') toast('Could not sync bookmarks: ' + ((e && e.message) || 'network error'), 'warning'); });
   }
 }
 async function syncBookmarksFromServer() {
@@ -169,7 +171,9 @@ function getCmdLib() {
 function saveCmdLib(cmds) {
   safeStorage.setItem('wt-cmdlib', JSON.stringify(cmds));
   if (window._appUnlocked && authToken) {
-    api('/api/library', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ commands: cmds }) }).catch(() => {});
+    api('/api/library', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ commands: cmds }) })
+      .then(r => { if (r && r.error && typeof toast === 'function') toast('Could not sync command library: ' + r.error, 'warning'); })
+      .catch(e => { if (typeof toast === 'function') toast('Could not sync command library: ' + ((e && e.message) || 'network error'), 'warning'); });
   }
 }
 async function syncCmdLibFromServer() {
@@ -249,8 +253,6 @@ function closeCmdLibOnClickOutside(e) {
   }
   if (panel.contains(e.target)) return;
   toggleCmdLib();
-  setCmdLibInert(false);
-  removeFocusTrap();
 }
 
 function onCmdSearchInput() {
@@ -285,35 +287,23 @@ function selectCmdCategory(cat) {
 
 function copyCmdText(text, btn) {
   if (!text) return;
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(text).catch(() => {
-      copyFallback(text);
-    });
-  } else {
-    copyFallback(text);
-  }
-  if (btn) {
-    const origHtml = btn.innerHTML;
-    btn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>';
-    btn.classList.add('copied');
-    setTimeout(() => {
-      btn.innerHTML = origHtml;
-      btn.classList.remove('copied');
-    }, 1500);
-  }
-  toast('Copied to clipboard', 'info');
-}
-
-function copyFallback(text) {
-  const ta = document.createElement('textarea');
-  ta.value = text;
-  ta.style.position = 'fixed';
-  ta.style.opacity = '0';
-  document.body.appendChild(ta);
-  ta.focus();
-  ta.select();
-  try { document.execCommand('copy'); } catch {}
-  document.body.removeChild(ta);
+  const val = String(text);
+  writeClipboardText(val).then(ok => {
+    if (!ok) {
+      toast('Copy failed', 'error');
+      return;
+    }
+    if (btn) {
+      const origHtml = btn.innerHTML;
+      btn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>';
+      btn.classList.add('copied');
+      setTimeout(() => {
+        btn.innerHTML = origHtml;
+        btn.classList.remove('copied');
+      }, 1500);
+    }
+    toast('Copied to clipboard', 'info');
+  });
 }
 
 let _snippetParamContext = null;
