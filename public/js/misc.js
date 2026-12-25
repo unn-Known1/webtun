@@ -2131,9 +2131,242 @@ else startApp();
 
 // Set version in About section (authed — call only after unlock; api() injects the token)
 let serverPort = 0; // real WebTun port — location.port lies behind a tunnel (empty → 443)
+let _appUpdateInfo = null;
+let _appUpdateCheckPromise = null;
+
 function webtunSelfPort() {
   return serverPort || Number(location.port) || (location.protocol === 'https:' ? 443 : 80);
 }
+
+function refitAfterUpdateBanner() {
+  try {
+    requestAnimationFrame(() => {
+      try {
+        if (typeof _tilesMode !== 'undefined' && _tilesMode && typeof fitAllTiledTerms === 'function') {
+          fitAllTiledTerms();
+          return;
+        }
+        const t = typeof getActiveTab === 'function' ? getActiveTab() : null;
+        if (t && typeof fitTerm === 'function') fitTerm(t);
+      } catch {}
+    });
+  } catch {}
+}
+
+function formatUpdateCheckedAgo(ts) {
+  if (!ts || !Number.isFinite(ts)) return '';
+  const diff = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diff < 60) return 'Checked just now';
+  const m = Math.floor(diff / 60);
+  if (m < 60) return `Checked ${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `Checked ${h}h ago`;
+  return `Checked ${Math.floor(h / 24)}d ago`;
+}
+
+function renderUpdateBanner(info) {
+  const banner = document.getElementById('update-banner');
+  const titleEl = document.getElementById('update-banner-title');
+  const subEl = document.getElementById('update-banner-sub');
+  if (!banner) return;
+  const wasVisible = banner.style.display !== 'none';
+  let dismissedVer = '';
+  try { dismissedVer = safeStorage.getItem('wt-update-dismissed') || ''; } catch {}
+  const show = !!(info && info.hasUpdate && info.latestVersion && dismissedVer !== info.latestVersion);
+  if (show) {
+    if (titleEl) titleEl.textContent = `WebTun v${info.latestVersion} available`;
+    if (subEl) subEl.textContent = info.currentVersion ? `Current v${info.currentVersion} · npm package` : 'npm package';
+    banner.style.display = 'flex';
+  } else {
+    banner.style.display = 'none';
+  }
+  if (wasVisible !== show) refitAfterUpdateBanner();
+}
+
+function renderSettingsUpdateBadge(info) {
+  const btn = document.getElementById('settings-btn');
+  if (!btn) return;
+  const has = !!(info && info.hasUpdate && info.latestVersion);
+  btn.classList.toggle('has-update', has);
+  const label = has ? `Settings (Update available: v${info.latestVersion})` : 'Settings';
+  btn.title = label;
+  btn.setAttribute('aria-label', label);
+}
+
+function renderAboutUpdateStatus(info, opts = {}) {
+  const st = document.getElementById('about-update-status');
+  const detailsBtn = document.getElementById('about-update-details-btn');
+  const has = !!(info && info.hasUpdate && info.latestVersion);
+  if (detailsBtn) detailsBtn.style.display = has ? '' : 'none';
+  if (!st) return;
+  st.classList.toggle('is-update', has);
+  if (has) {
+    st.textContent = `Update available: v${info.latestVersion}`;
+  } else if (info && info.error && opts.manual) {
+    st.textContent = 'Update check failed: ' + info.error;
+  } else if (info && info.checkedAt && opts.manual) {
+    st.textContent = `Up to date (v${info.currentVersion || ''})`;
+  } else if (info && info.checkedAt && !info.error) {
+    st.textContent = 'Up to date';
+  }
+}
+
+function renderUpdateModal(info) {
+  const curFallback = (document.getElementById('about-version')?.textContent || '').replace(/^v/i, '');
+  const cur = (info && info.currentVersion) || curFallback || '—';
+  const lat = (info && info.latestVersion) || '—';
+  const has = !!(info && info.hasUpdate && info.latestVersion);
+  const titleEl = document.getElementById('update-modal-title');
+  const subEl = document.getElementById('update-modal-subtitle');
+  const curEl = document.getElementById('update-cur-ver');
+  const latEl = document.getElementById('update-lat-ver');
+  const cliEl = document.getElementById('update-cli-cmd');
+  const npmEl = document.getElementById('update-npm-cmd');
+  const npmLink = document.getElementById('update-npm-link');
+  const relLink = document.getElementById('update-releases-link');
+  const metaEl = document.getElementById('update-modal-meta');
+  const hintEl = document.getElementById('update-modal-hint');
+
+  if (titleEl) titleEl.textContent = has ? 'Update Available' : 'WebTun Version';
+  if (subEl) {
+    if (has) subEl.textContent = `A newer version of WebTun is published on npm.`;
+    else if (info && info.error) subEl.textContent = `Could not reach npm registry (${info.error}).`;
+    else if (info && info.checkedAt) subEl.textContent = `You are running the latest published npm release.`;
+    else subEl.textContent = `Checking npm registry…`;
+  }
+  if (curEl) curEl.textContent = cur === '—' ? '—' : `v${cur}`;
+  if (latEl) latEl.textContent = lat === '—' ? '—' : `v${lat}`;
+  if (cliEl) cliEl.textContent = (info && info.updateCommand) || 'webtun update';
+  if (npmEl) npmEl.textContent = (info && info.npmCommand) || 'npm install -g webtun@latest';
+  if (npmLink && info && info.releaseUrl) npmLink.href = info.releaseUrl;
+  if (relLink && info && info.releasesUrl) relLink.href = info.releasesUrl;
+  if (hintEl) {
+    hintEl.textContent = has
+      ? 'Run either command on the host machine, then restart WebTun to apply the new version.'
+      : 'Run either command anytime on the host machine to keep your npm installation updated.';
+  }
+  if (metaEl) {
+    if (info && info.error) metaEl.textContent = `Last attempt failed: ${info.error}`;
+    else metaEl.textContent = formatUpdateCheckedAgo(info && info.checkedAt);
+  }
+}
+
+function handleAppUpdateStatus(info, opts = {}) {
+  if (!info || typeof info !== 'object') return;
+  if (!info.currentVersion && !info.latestVersion && !info.error) return;
+  _appUpdateInfo = { ...(_appUpdateInfo || {}), ...info };
+  renderUpdateBanner(_appUpdateInfo);
+  renderSettingsUpdateBadge(_appUpdateInfo);
+  renderAboutUpdateStatus(_appUpdateInfo, opts);
+  const modal = document.getElementById('update-overlay');
+  if (modal && modal.classList.contains('open')) renderUpdateModal(_appUpdateInfo);
+
+  if (_appUpdateInfo.hasUpdate && _appUpdateInfo.latestVersion) {
+    let toastedVer = '';
+    try { toastedVer = safeStorage.getItem('wt-update-toasted') || ''; } catch {}
+    if (toastedVer !== _appUpdateInfo.latestVersion) {
+      try { safeStorage.setItem('wt-update-toasted', _appUpdateInfo.latestVersion); } catch {}
+      const curLabel = _appUpdateInfo.currentVersion ? ` (current v${_appUpdateInfo.currentVersion})` : '';
+      toast(`WebTun v${_appUpdateInfo.latestVersion} is available${curLabel}`, 'info', {
+        duration: 6500,
+        action: { label: 'Update', onClick: () => openUpdateModal() },
+      });
+    }
+  }
+}
+
+async function checkAppUpdate(opts = {}) {
+  const force = !!opts.force;
+  const manual = !!opts.manual;
+  const btn = opts.btn || null;
+  if (_appUpdateCheckPromise && !force) return _appUpdateCheckPromise;
+  if (btn) setBtnBusy(btn, true);
+  const st = document.getElementById('about-update-status');
+  if (manual && st) st.textContent = 'Checking for updates…';
+
+  const run = (async () => {
+    try {
+      const r = await api(force ? '/api/update/check' : '/api/update', force ? { method: 'POST', timeout: 12000 } : { timeout: 12000 });
+      if (r && (r.currentVersion || r.latestVersion || r.error)) {
+        handleAppUpdateStatus(r, { manual });
+      } else if (manual && st) {
+        st.textContent = 'Update check unavailable.';
+      }
+      return r;
+    } catch (e) {
+      if (manual && st) st.textContent = 'Update check failed: ' + ((e && e.message) || e);
+      return null;
+    } finally {
+      if (btn) setBtnBusy(btn, false);
+      if (!force) _appUpdateCheckPromise = null;
+    }
+  })();
+
+  if (!force) _appUpdateCheckPromise = run;
+  return run;
+}
+
+function openUpdateModal() {
+  try {
+    const sp = document.getElementById('settings-panel');
+    if (sp && sp.classList.contains('open') && typeof closeSettings === 'function') closeSettings();
+  } catch {}
+  renderUpdateModal(_appUpdateInfo);
+  openOverlay('update-overlay');
+  if (!_appUpdateInfo || !_appUpdateInfo.checkedAt) {
+    checkAppUpdate({ force: false, manual: false });
+  }
+}
+
+function dismissUpdateBanner() {
+  if (_appUpdateInfo && _appUpdateInfo.latestVersion) {
+    try { safeStorage.setItem('wt-update-dismissed', _appUpdateInfo.latestVersion); } catch {}
+  }
+  const banner = document.getElementById('update-banner');
+  if (banner) banner.style.display = 'none';
+  refitAfterUpdateBanner();
+}
+
+function resetAppUpdateUI() {
+  _appUpdateInfo = null;
+  _appUpdateCheckPromise = null;
+  renderUpdateBanner(null);
+  renderSettingsUpdateBadge(null);
+  const detailsBtn = document.getElementById('about-update-details-btn');
+  if (detailsBtn) detailsBtn.style.display = 'none';
+  const st = document.getElementById('about-update-status');
+  if (st) { st.textContent = ''; st.classList.remove('is-update'); }
+}
+
+async function copyUpdateText(text, btn, feedbackMsg) {
+  const ok = typeof writeClipboardText === 'function' ? await writeClipboardText(text) : false;
+  if (!ok) {
+    toast('Copy failed — copy manually: ' + text, 'warning');
+    return;
+  }
+  if (btn) {
+    const prev = btn.textContent;
+    btn.textContent = 'Copied';
+    setTimeout(() => { try { btn.textContent = prev; } catch {} }, 1400);
+  }
+  toast(feedbackMsg || ('Copied: ' + text), 'success');
+}
+
+function copyUpdateBannerCmd(btn) {
+  const cmd = (_appUpdateInfo && _appUpdateInfo.npmCommand) || 'npm install -g webtun@latest';
+  return copyUpdateText(cmd, btn, `Copied "${cmd}"`);
+}
+
+function copyUpdateCliCmd(btn) {
+  const cmd = (_appUpdateInfo && _appUpdateInfo.updateCommand) || 'webtun update';
+  return copyUpdateText(cmd, btn, `Copied "${cmd}"`);
+}
+
+function copyUpdateNpmCmd(btn) {
+  const cmd = (_appUpdateInfo && _appUpdateInfo.npmCommand) || 'npm install -g webtun@latest';
+  return copyUpdateText(cmd, btn, `Copied "${cmd}"`);
+}
+
 function refreshVersion() {
   api('/api/version').then(d => {
     const el = document.getElementById('about-version');
@@ -2144,18 +2377,21 @@ function refreshVersion() {
   try { syncCmdLibFromServer(); } catch {}
   try {
     const btn = document.getElementById('about-update-btn');
-    const st = document.getElementById('about-update-status');
-    const hasUpdater = !!(window.electronAPI && typeof window.electronAPI.checkForUpdates === 'function');
-    if (btn) btn.style.display = hasUpdater ? '' : 'none';
-    if (st && !hasUpdater) st.textContent = '';
+    if (btn) btn.style.display = '';
+  } catch {}
+  try {
+    if (!window.electronAPI || typeof window.electronAPI.checkForUpdates !== 'function') {
+      setTimeout(() => {
+        if (window._appUnlocked) checkAppUpdate({ force: false, manual: false });
+      }, 250);
+    }
   } catch {}
 }
 
 async function checkForElectronUpdates(btn) {
   const st = document.getElementById('about-update-status');
   if (!window.electronAPI || typeof window.electronAPI.checkForUpdates !== 'function') {
-    if (st) st.textContent = 'Updates are managed by your browser/PWA or server package manager.';
-    return;
+    return checkAppUpdate({ force: true, manual: true, btn });
   }
   if (btn) setBtnBusy(btn, true);
   if (st) st.textContent = 'Checking for updates…';
@@ -2225,6 +2461,13 @@ uiActions.register("click", {
   "close-overlay-snippet-params-overlay": function () { _snippetParamContext = null; return closeOverlay('snippet-params-overlay'); },
   "rail-snip-tab": function () { return switchRailSnipTab(this.dataset.snipTab); },
   "check-electron-updates": function () { return checkForElectronUpdates(this); },
+  "open-update-modal": function () { return openUpdateModal(); },
+  "copy-update-cmd": function () { return copyUpdateBannerCmd(this); },
+  "dismiss-update-banner": function () { return dismissUpdateBanner(); },
+  "close-overlay-update-overlay": function () { return closeOverlay('update-overlay'); },
+  "copy-update-cli": function () { return copyUpdateCliCmd(this); },
+  "copy-update-npm": function () { return copyUpdateNpmCmd(this); },
+  "recheck-app-update": function () { return checkAppUpdate({ force: true, manual: true, btn: this }); },
 });
 uiActions.register("keydown", {
   "toggle-bookmarks": function (event) { if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleBookmarks();}; },

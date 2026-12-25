@@ -659,6 +659,10 @@ function handleClientEvent(payload) {
       const sysModal = document.getElementById('sys-overlay');
       if (sysModal && sysModal.classList.contains('open') && typeof refreshSystemAlerts === 'function') refreshSystemAlerts();
     } catch {}
+  } else if (ev.event === 'update-available') {
+    try {
+      if (typeof handleAppUpdateStatus === 'function') handleAppUpdateStatus(ev, { manual: false });
+    } catch {}
   }
 }
 

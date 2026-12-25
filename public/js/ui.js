@@ -1186,6 +1186,7 @@ function showPinScreen(opts) {
   if (document.getElementById('cmd-lib-panel')?.classList.contains('open')) toggleCmdLib();
   removeFocusTrap();
   releaseWakeLock();
+  try { if (typeof resetAppUpdateUI === 'function') resetAppUpdateUI(); } catch {}
   document.getElementById('app').style.display = 'none';
   try { if (typeof resetPinApertureUI === 'function') resetPinApertureUI(); } catch {}
   document.getElementById('pin-screen').classList.remove('hidden');

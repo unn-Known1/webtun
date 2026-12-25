@@ -14,7 +14,19 @@ if (!process.env.UV_THREADPOOL_SIZE) {
 function loadEnvFile(envPath) {
   try {
     const envContent = require('fs').readFileSync(envPath, 'utf8');
+    let multi = null; // { key, quote, lines }
     envContent.split(/\r?\n/).forEach(line => {
+      if (multi) {
+        const rightTrimmed = line.trimEnd();
+        if (rightTrimmed.endsWith(multi.quote)) {
+          multi.lines.push(rightTrimmed.slice(0, -1));
+          if (!(multi.key in process.env)) process.env[multi.key] = multi.lines.join('\n');
+          multi = null;
+        } else {
+          multi.lines.push(line);
+        }
+        return;
+      }
       const trimmed = line.trim();
       if (!trimmed || trimmed.startsWith('#')) return;
       // Tolerate `export PIN=…`: the persister already rewrites such lines, so
@@ -25,8 +37,14 @@ function loadEnvFile(envPath) {
       if (idx === -1) return;
       const key = stmt.slice(0, idx).trim();
       let val = stmt.slice(idx + 1).trim();
-      if ((val.startsWith('"') && val.endsWith('"') && val.length >= 2) || (val.startsWith("'") && val.endsWith("'") && val.length >= 2)) {
-        val = val.slice(1, -1);
+      if ((val.startsWith('"') || val.startsWith("'")) && val.length >= 1) {
+        const q = val[0];
+        if (val.length >= 2 && val.endsWith(q)) {
+          val = val.slice(1, -1);
+        } else {
+          multi = { key, quote: q, lines: [val.slice(1)] };
+          return;
+        }
       } else {
         const hashIdx = val.search(/\s+#/);
         if (hashIdx !== -1) val = val.slice(0, hashIdx).trim();
@@ -504,7 +522,11 @@ const { logAudit } = auditSync;
 // keys — they already own the shell — but tunnel/device/history caps apply
 // to everyone. The terminal itself is never gated.
 const licenseLib = require('./lib/license');
-try { licenseLib.initLicense(DATA_DIR); } catch (e) { console.warn('  License init skipped: ' + (e && e.message)); }
+try {
+  licenseLib.initLicense(DATA_DIR, {
+    envPaths: [path.join(__dirname, '.env'), path.join(DATA_DIR, '.env'), ENV_PATH],
+  });
+} catch (e) { console.warn('  License init skipped: ' + (e && e.message)); }
 
 // Paid gate for SSH provisioning. Fail-closed on internal error and Free:
 // loopback keeps working for the owner.
@@ -640,6 +662,20 @@ const tunnelService = createTunnelService({
 });
 const findCloudflared = (...args) => require('./lib/cloudflared').findCloudflared(...args);
 
+const { createUpdateService } = require('./lib/server/updates');
+const updateService = createUpdateService({
+  app,
+  checkPin,
+  rateLimiter,
+  enabled: !isPackagedAsar() &&
+    process.env.NODE_ENV !== 'test' &&
+    process.env.WEBTUN_UPDATE_CHECK !== 'false' &&
+    process.env.WEBTUN_UPDATE_CHECK !== '0' &&
+    process.env.WEBTUN_NO_UPDATE_CHECK !== 'true' &&
+    process.env.WEBTUN_NO_UPDATE_CHECK !== '1',
+  broadcastClientEvent: event => terminal.broadcastClientEvent(event),
+});
+
 // ── SSH access (on-demand credentials for external SSH clients) ────────
 const sshLib = new Proxy({}, { get(_t, prop) { const m = require('./lib/ssh'); return m[prop]; } });
 
@@ -765,6 +801,7 @@ app.use('/api', (_req, res) => {
 // ─────────────────────────────────────────────────────────────────────
 
 function cleanup() {
+  try { updateService.dispose(); } catch {}
   try { telemetryService.dispose(); } catch {}
   try { historyService.dispose(); } catch {}
   try { servicesService.dispose(); } catch {}
@@ -818,6 +855,10 @@ function startServer(opts = {}) {
       // a slow sshd start must not delay the ready log).
       try {
         require('./lib/ssh-setup').bootManagedSshd(DATA_DIR).catch(() => {});
+      } catch {}
+      // Background npm package update check on startup
+      try {
+        updateService.start();
       } catch {}
       resolve(server);
     });

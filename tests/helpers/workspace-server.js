@@ -13,6 +13,7 @@ const { registerGitRoutes } = require('../../lib/server/git');
 const { createTerminalService } = require('../../lib/server/terminal');
 const { createTunnelService } = require('../../lib/server/tunnels');
 const { createAuditAndSyncService } = require('../../lib/server/audit');
+const { createUpdateService } = require('../../lib/server/updates');
 
 // The HTTP, file, Git, auth, and WS handlers are the real services. Only the
 // operating-system shell is substituted so tests cannot affect real sessions.
@@ -65,6 +66,15 @@ async function createWorkspaceServer(options = {}) {
   registerFileRoutes({ app, checkPin: auth.checkPin, rateLimiter: pass, auth, paths, workspaceRoot: workspace, allowFullFs: false });
   registerGitRoutes({ app, checkPin: auth.checkPin, rateLimiter: pass, paths, workspaceRoot: workspace, allowFullFs: false });
   const tunnels = createTunnelService({ app, checkPin: auth.checkPin, dataDir, allowFullFs: false, licenseStatus });
+  const pkgVersion = require('../../package.json').version;
+  const updates = createUpdateService({
+    app,
+    checkPin: auth.checkPin,
+    rateLimiter: pass,
+    broadcastClientEvent: event => { events.push(event); terminal?.broadcastClientEvent(event); },
+    enabled: options.enableUpdateCheck === true,
+    checkUpdateFn: options.checkUpdateFn || (async () => ({ success: true, currentVersion: pkgVersion, latestVersion: pkgVersion, hasUpdate: false })),
+  });
   app.get('/api/home',auth.checkPin,(req,res) => res.json({ home: workspace, workspace, defaultDirectory: workspace, fullFilesystem: false, hostname: 'test-workspace', platform: process.platform }));
   app.get('/api/billing/renewals',auth.checkPin,(req,res) => res.json({ renewals: [] }));
   app.get('/api/license/status',auth.checkPin,(req,res) => res.json({ configured: false, enforce: false, plan: 'community', limits: {} }));
@@ -88,12 +98,12 @@ async function createWorkspaceServer(options = {}) {
     return { status: response.status, body: await response.json() };
   }
   async function close() {
-    tunnels.dispose(); terminal.dispose(); auth.dispose();
+    updates.dispose(); tunnels.dispose(); terminal.dispose(); auth.dispose();
     server.closeAllConnections();
     await new Promise(resolve => server.close(resolve));
     await new Promise(resolve => wss.close(resolve));
     await fs.rm(root,{ recursive: true, force: true });
   }
-  return { app, server, auth, wss, base, root, workspace, dataDir, shells, events, request, close };
+  return { app, server, auth, wss, base, root, workspace, dataDir, shells, events, updates, request, close };
 }
 module.exports = { createWorkspaceServer };

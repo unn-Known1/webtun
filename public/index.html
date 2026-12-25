@@ -261,6 +261,24 @@
       <button type="button" class="icon-btn sm" data-action="dismiss-lic-grace-banner" aria-label="Dismiss license notice">✕</button>
     </div>
   </div>
+  <div id="update-banner" class="update-banner" role="status" aria-live="polite" style="display:none">
+    <div class="update-banner-main">
+      <span class="update-banner-badge" aria-hidden="true">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
+      </span>
+      <span class="update-banner-copy">
+        <span id="update-banner-title" class="update-banner-title"></span>
+        <span id="update-banner-sub" class="update-banner-sub"></span>
+      </span>
+    </div>
+    <div class="update-banner-actions">
+      <button type="button" class="btn btn-primary btn-sm update-banner-btn" id="update-banner-details-btn" data-action="open-update-modal">Update</button>
+      <button type="button" class="btn btn-ghost btn-sm update-banner-copy-btn" id="update-banner-copy-btn" data-action="copy-update-cmd">Copy cmd</button>
+      <button type="button" class="icon-btn sm update-banner-close" data-action="dismiss-update-banner" aria-label="Dismiss update notice" title="Dismiss for this version">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+  </div>
 
   <!-- Main -->
   <div id="main">
@@ -1565,7 +1583,8 @@
               <span class="about-text">User guide &amp; docs</span>
             </a>
             <div class="about-row about-update-row">
-              <button type="button" class="btn btn-ghost sm" id="about-update-btn" data-action="check-electron-updates" style="display:none">Check for updates</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="about-update-btn" data-action="check-electron-updates">Check for updates</button>
+              <button type="button" class="btn btn-primary btn-sm" id="about-update-details-btn" data-action="open-update-modal" style="display:none">View update</button>
               <span id="about-update-status" class="settings-help" role="status" aria-live="polite"></span>
             </div>
           </div>
@@ -2413,6 +2432,59 @@
     </div>
     <div class="field-error" id="ws-preset-error" role="alert"></div>
     <div id="ws-presets-list" class="ws-presets-list"></div>
+  </div>
+</div>
+
+<!-- App Update Modal -->
+<div class="overlay" id="update-overlay" role="dialog" aria-modal="true" aria-labelledby="update-modal-title">
+  <div class="modal modal-md update-modal">
+    <div class="update-modal-head">
+      <div class="update-modal-title-wrap">
+        <span class="update-modal-icon" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
+        </span>
+        <div>
+          <h2 id="update-modal-title">WebTun Update</h2>
+          <p id="update-modal-subtitle" class="update-modal-subtitle">Checking npm registry…</p>
+        </div>
+      </div>
+      <button type="button" class="icon-btn" data-action="close-overlay-update-overlay" aria-label="Close update dialog">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="update-version-grid">
+      <div class="update-ver-card">
+        <span class="update-ver-label">Installed</span>
+        <span class="update-ver-value" id="update-cur-ver">—</span>
+      </div>
+      <div class="update-ver-card is-latest">
+        <span class="update-ver-label">Latest (npm)</span>
+        <span class="update-ver-value" id="update-lat-ver">—</span>
+      </div>
+    </div>
+    <div class="update-cmds-section">
+      <div class="update-cmds-label">Upgrade via CLI or npm</div>
+      <div class="update-cmd-row">
+        <code class="update-cmd-code" id="update-cli-cmd">webtun update</code>
+        <button type="button" class="btn btn-ghost btn-sm update-cmd-copy" id="update-copy-cli-btn" data-action="copy-update-cli">Copy</button>
+      </div>
+      <div class="update-cmd-row">
+        <code class="update-cmd-code" id="update-npm-cmd">npm install -g webtun@latest</code>
+        <button type="button" class="btn btn-ghost btn-sm update-cmd-copy" id="update-copy-npm-btn" data-action="copy-update-npm">Copy</button>
+      </div>
+      <p class="update-modal-hint" id="update-modal-hint">Run either command on the host machine, then restart WebTun to apply the new version.</p>
+    </div>
+    <div class="update-modal-meta" id="update-modal-meta" role="status" aria-live="polite"></div>
+    <div class="modal-actions update-modal-actions">
+      <div class="update-modal-links">
+        <a class="btn btn-ghost btn-sm" id="update-npm-link" href="https://www.npmjs.com/package/webtun" target="_blank" rel="noopener">npm</a>
+        <a class="btn btn-ghost btn-sm" id="update-releases-link" href="https://github.com/unn-Known1/webtun/releases" target="_blank" rel="noopener">Releases</a>
+      </div>
+      <div class="update-modal-btns">
+        <button type="button" class="btn btn-ghost" id="update-recheck-btn" data-action="recheck-app-update">Check now</button>
+        <button type="button" class="btn btn-primary" data-action="close-overlay-update-overlay">Close</button>
+      </div>
+    </div>
   </div>
 </div>
 
