@@ -1107,11 +1107,11 @@ document.getElementById('term-ctx-select-line').addEventListener('click', () => 
   hideTermCtxMenu();
 });
 document.getElementById('term-ctx-zoom-in').addEventListener('click', () => {
-  applyFontSize((settings.fontSize || 14) + 1);
+  applyFontSize((settings.fontSize || 12) + 1);
   hideTermCtxMenu();
 });
 document.getElementById('term-ctx-zoom-out').addEventListener('click', () => {
-  applyFontSize((settings.fontSize || 14) - 1);
+  applyFontSize((settings.fontSize || 12) - 1);
   hideTermCtxMenu();
 });
 document.getElementById('term-ctx-new-tab').addEventListener('click', async () => {

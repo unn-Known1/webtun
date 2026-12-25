@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       platforms:
-        description: 'Platforms to build (comma-separated: windows,linux,mac)'
+        description: 'Platforms to build (comma-separated: windows,linux,mac,docker)'
         required: false
-        default: 'windows,linux,mac'
+        default: 'windows,linux,mac,docker'
 
 concurrency:
   group: build-${{ github.ref }}
@@ -24,39 +24,72 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      ELECTRON_CACHE: /home/runner/.cache/electron
+      ELECTRON_BUILDER_CACHE: /home/runner/.cache/electron-builder
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24.21.0
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
           cache: npm
 
-      - run: npm ci
+      - run: npm ci --prefer-offline --no-audit --no-fund
 
+      # Fail fast on cheap checks before downloading Playwright or Electron.
       - name: Packaging smoke test
         run: npm pack --dry-run
 
       - name: Version, source and service regression tests
         run: npm test
 
+      - name: Dependency audit (production only)
+        run: npm audit --omit=dev
+
+      - name: Cache Playwright Chromium
+        id: pw-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-linux-chromium-${{ hashFiles('package-lock.json') }}
+          restore-keys: playwright-linux-chromium-
+
       - name: Install browser for UI checks
-        run: npx playwright install --with-deps chromium
+        run: |
+          if [ "${{ steps.pw-cache.outputs.cache-hit }}" = "true" ]; then
+            npx playwright install-deps chromium
+          else
+            npx playwright install --with-deps chromium
+          fi
 
       - name: Desktop and mobile regression tests
         run: npm run test:e2e
 
       - name: Browser failure evidence
         if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: browser-test-results
           path: test-results/
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Dependency audit (production only)
-        run: npm audit --omit=dev
+      - name: Cache Electron binary
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/electron
+          key: electron-linux-x64-${{ hashFiles('package-lock.json') }}
+          restore-keys: electron-linux-x64-
+
+      - name: Cache electron-builder binaries
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/electron-builder
+          key: electron-builder-linux-x64-${{ hashFiles('package-lock.json') }}
+          restore-keys: electron-builder-linux-x64-
 
       - name: Rebuild native modules for Electron ABI
         run: npm run rebuild:electron
@@ -87,27 +120,29 @@ jobs:
     if: contains(inputs.platforms, 'windows') || github.event_name != 'workflow_dispatch' || inputs.platforms == ''
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24.21.0
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
           cache: npm
 
       - name: Cache Electron binary
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/AppData/Local/electron/Cache
           key: electron-win-${{ matrix.arch }}-${{ hashFiles('package-lock.json') }}
           restore-keys: electron-win-${{ matrix.arch }}-
 
       - name: Cache electron-builder binaries
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}\electron-builder\Cache
           key: electron-builder-win-${{ matrix.arch }}-${{ hashFiles('package-lock.json') }}
           restore-keys: electron-builder-win-${{ matrix.arch }}-
 
-      - run: npm ci
+      - run: npm ci --prefer-offline --no-audit --no-fund
 
       - name: Rebuild native modules for Electron ABI
         run: npm run rebuild:electron -- --arch=${{ matrix.arch }}
@@ -142,13 +177,13 @@ jobs:
           CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
 
-      # Independent of the in-build afterPack enforcer: stage once more and
-      # run the integrity gate + tree manifest over the Windows output.
-      - name: Stage + gate Windows bundle (${{ matrix.arch }})
+      # Gate the actual unpacked bundle written by the build above (no second
+      # unsigned --dir rebuild that would waste CI time or overwrite signatures).
+      - name: Gate Windows bundle (${{ matrix.arch }})
         shell: pwsh
         run: |
-          npx electron-builder --win --${{ matrix.arch }} --dir --publish never
           $staged = if (Test-Path "dist/win-${{ matrix.arch }}-unpacked") { "dist/win-${{ matrix.arch }}-unpacked" } else { "dist/win-unpacked" }
+          if (-not (Test-Path $staged)) { throw "Windows stage dir missing: $staged" }
           node scripts/ci-gate.js $staged --manifest-out dist/packed-tree-manifest-windows-${{ matrix.arch }}.json
           if ($LASTEXITCODE -ne 0) { exit 1 }
           if (Test-Path dist/latest.yml) { Move-Item -Force dist/latest.yml dist/latest-${{ matrix.arch }}.yml }
@@ -157,13 +192,15 @@ jobs:
         shell: pwsh
         run: |
           $caps = @{ '.exe' = 170MB }
-          Get-ChildItem dist/*.exe | ForEach-Object {
+          $files = @(Get-ChildItem dist/*.exe -ErrorAction SilentlyContinue)
+          if ($files.Count -eq 0) { throw 'No Windows .exe artifacts found under dist/' }
+          foreach ($f in $files) {
             $cap = $caps['.exe']
-            Write-Host "$($_.Name): $([math]::Round($_.Length/1MB,1)) MB (cap $([math]::Round($cap/1MB)) MB)"
-            if ($_.Length -gt $cap) { throw "$($_.Name) exceeds size budget" }
+            Write-Host "$($f.Name): $([math]::Round($f.Length/1MB,1)) MB (cap $([math]::Round($cap/1MB)) MB)"
+            if ($f.Length -gt $cap) { throw "$($f.Name) exceeds size budget" }
           }
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: success()
         with:
           name: webtun-windows-${{ matrix.arch }}
@@ -188,27 +225,39 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     if: contains(inputs.platforms, 'linux') || github.event_name != 'workflow_dispatch' || inputs.platforms == ''
+    env:
+      ELECTRON_CACHE: /home/runner/.cache/electron
+      ELECTRON_BUILDER_CACHE: /home/runner/.cache/electron-builder
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24.21.0
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
           cache: npm
 
       - name: Install native build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential python3
+          sudo apt-get install -y --no-install-recommends build-essential python3
 
       - name: Cache Electron binary
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/electron
           key: electron-linux-${{ matrix.arch }}-${{ hashFiles('package-lock.json') }}
           restore-keys: electron-linux-${{ matrix.arch }}-
 
-      - run: npm ci
+      - name: Cache electron-builder binaries
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/electron-builder
+          key: electron-builder-linux-${{ matrix.arch }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: electron-builder-linux-${{ matrix.arch }}-
+
+      - run: npm ci --prefer-offline --no-audit --no-fund
 
       - name: Rebuild native modules for Electron ABI
         run: npm run rebuild:electron -- --arch=${{ matrix.arch }}
@@ -227,21 +276,21 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # Independent of the in-build afterPack enforcer: stage once more and
-      # run the integrity gate + tree manifest over the Linux output.
-      - name: Stage + gate Linux bundle (${{ matrix.arch }})
+      # Gate the actual unpacked bundle written by the build above.
+      - name: Gate Linux bundle (${{ matrix.arch }})
         run: |
-          npx electron-builder --linux --${{ matrix.arch }} --dir --publish never
           STAGED=""; for d in "dist/linux-${{ matrix.arch }}-unpacked" dist/linux-unpacked; do if [ -d "$d" ]; then STAGED="$d"; break; fi; done
           [ -n "$STAGED" ] || { echo "no linux stage dir under dist/"; exit 1; }
           node scripts/ci-gate.js "$STAGED" --manifest-out "dist/packed-tree-manifest-linux-${{ matrix.arch }}.json"
           if [ -f dist/latest-linux.yml ]; then mv dist/latest-linux.yml "dist/latest-linux-${{ matrix.arch }}.yml"; fi
-          if [ -f "dist/latest-linux-${{ matrix.arch }}.yml" ]; then true; fi
 
       - name: Size budget (fail on unexpected bloat)
         run: |
+          shopt -s nullglob
           check() { # $1 = glob, $2 = cap in MB
-            for f in $1; do
+            local files=($1)
+            if [ "${#files[@]}" -eq 0 ]; then echo "no files matched $1"; exit 1; fi
+            for f in "${files[@]}"; do
               size=$(stat -c%s "$f"); cap=$(( $2 * 1024 * 1024 ))
               echo "$f: $(( size / 1024 / 1024 )) MB (cap $2 MB)"
               if [ "$size" -gt "$cap" ]; then echo "$f exceeds size budget"; exit 1; fi
@@ -250,7 +299,7 @@ jobs:
           check 'dist/*.deb' 130
           check 'dist/*.AppImage' 160
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: success()
         with:
           name: webtun-linux-${{ matrix.arch }}
@@ -275,22 +324,34 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     if: contains(inputs.platforms, 'mac') || github.event_name != 'workflow_dispatch' || inputs.platforms == ''
+    env:
+      ELECTRON_CACHE: /Users/runner/Library/Caches/electron
+      ELECTRON_BUILDER_CACHE: /Users/runner/Library/Caches/electron-builder
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24.21.0
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
           cache: npm
 
       - name: Cache Electron binary
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/Library/Caches/electron
           key: electron-mac-${{ matrix.arch }}-${{ hashFiles('package-lock.json') }}
           restore-keys: electron-mac-${{ matrix.arch }}-
 
-      - run: npm ci
+      - name: Cache electron-builder binaries
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/electron-builder
+          key: electron-builder-mac-${{ matrix.arch }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: electron-builder-mac-${{ matrix.arch }}-
+
+      - run: npm ci --prefer-offline --no-audit --no-fund
 
       - name: Rebuild native modules for Electron ABI
         run: npm run rebuild:electron -- --arch=${{ matrix.arch }}
@@ -319,12 +380,11 @@ jobs:
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
 
-      # Independent of the in-build afterPack enforcer: stage once more and
-      # run the integrity gate + tree manifest over the macOS output.
+      # Gate the actual unpacked bundle written by the build above (no second
+      # unsigned --dir rebuild that would waste macOS minutes or overwrite signatures).
       # (No headless boot smoke on macOS runners — integrity gate only.)
-      - name: Stage + gate macOS bundle (${{ matrix.arch }})
+      - name: Gate macOS bundle (${{ matrix.arch }})
         run: |
-          npx electron-builder --mac --${{ matrix.arch }} --dir --publish never
           STAGED=""; for d in "dist/mac-${{ matrix.arch }}" dist/mac-arm64 dist/mac-x64 dist/mac; do if [ -d "$d" ]; then STAGED="$d"; break; fi; done
           [ -n "$STAGED" ] || { echo "no mac stage dir under dist/"; exit 1; }
           node scripts/ci-gate.js "$STAGED" --manifest-out "dist/packed-tree-manifest-mac-${{ matrix.arch }}.json"
@@ -332,8 +392,11 @@ jobs:
 
       - name: Size budget (fail on unexpected bloat)
         run: |
+          shopt -s nullglob
           check() { # $1 = glob, $2 = cap in MB
-            for f in $1; do
+            local files=($1)
+            if [ "${#files[@]}" -eq 0 ]; then echo "no files matched $1"; exit 1; fi
+            for f in "${files[@]}"; do
               size=$(stat -f%z "$f"); cap=$(( $2 * 1024 * 1024 ))
               echo "$f: $(( size / 1024 / 1024 )) MB (cap $2 MB)"
               if [ "$size" -gt "$cap" ]; then echo "$f exceeds size budget"; exit 1; fi
@@ -342,7 +405,7 @@ jobs:
           check 'dist/*.dmg' 165
           check 'dist/*.zip' 160
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: success()
         with:
           name: webtun-mac-${{ matrix.arch }}
@@ -360,22 +423,24 @@ jobs:
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    if: contains(inputs.platforms, 'docker') || github.event_name != 'workflow_dispatch' || inputs.platforms == ''
     permissions:
       contents: read
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      # Note: pin docker/* actions below to verified commit SHAs before next release tag.
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Log in to GHCR
         if: startsWith(github.ref, 'refs/tags/')
-        uses: docker/login-action@v3
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -383,7 +448,7 @@ jobs:
 
       - name: Docker metadata
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ghcr.io/${{ github.repository }}
           tags: |
@@ -392,7 +457,7 @@ jobs:
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
 
       - name: Build (and push on tag) multi-arch image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64,linux/arm64
@@ -411,7 +476,7 @@ jobs:
     timeout-minutes: 15
     if: contains(inputs.platforms, 'linux') || github.event_name != 'workflow_dispatch' || inputs.platforms == ''
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: webtun-linux-x64
           path: artifacts
@@ -419,19 +484,26 @@ jobs:
       - name: Install deb on clean runner
         run: |
           sudo apt-get update
-          sudo apt-get install -y ./artifacts/*.deb xvfb
+          sudo apt-get install -y --no-install-recommends ./artifacts/*.deb xvfb
 
       - name: Boot installed app + probe API
         run: |
           export PORT=39517 TMPDIR=/tmp
           xvfb-run -a /opt/WebTun/webtun --no-sandbox > /tmp/webtun-smoke.log 2>&1 &
-          for i in $(seq 1 60); do
+          APP_PID=$!
+          trap 'kill "$APP_PID" 2>/dev/null || true; pkill -f "[o]pt/WebTun/webtun" 2>/dev/null || true' EXIT
+          for i in $(seq 1 90); do
+            if ! kill -0 "$APP_PID" 2>/dev/null; then
+              echo "smoke failed: app exited early"
+              tail -30 /tmp/webtun-smoke.log
+              exit 1
+            fi
             # Liveness only: any HTTP 200 from the endpoint proves the app
             # booted. Asserting the exact auth body couples the smoke test to
             # auth policy (a future default-PIN would turn boot-smoke red).
             code=$(curl -s -m 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:39517/api/auth/required || true)
-            if [ "$code" = '200' ]; then echo "boot ok (HTTP 200)"; pkill -f "[o]pt/WebTun/webtun" || true; exit 0; fi
-            sleep 5
+            if [ "$code" = '200' ]; then echo "boot ok (HTTP 200)"; exit 0; fi
+            sleep 2
           done
           echo "smoke failed: API never answered"; tail -30 /tmp/webtun-smoke.log; exit 1
 
@@ -441,7 +513,7 @@ jobs:
     timeout-minutes: 15
     if: contains(inputs.platforms, 'windows') || github.event_name != 'workflow_dispatch' || inputs.platforms == ''
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: webtun-windows-x64
           path: artifacts
@@ -454,12 +526,13 @@ jobs:
           $env:PORT = '39517'
           $proc = Start-Process -FilePath $exe.FullName -PassThru
           try {
-            for ($i=0; $i -lt 60; $i++) {
+            for ($i=0; $i -lt 90; $i++) {
+              if ($proc.HasExited) { throw "smoke failed: app exited early with code $($proc.ExitCode)" }
               # Liveness only: HTTP 200 proves the app booted, whatever the
               # auth body says (see the Linux smoke job — same rationale).
               try { $code = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 'http://127.0.0.1:39517/api/auth/required').StatusCode } catch { $code = 0 }
               if ($code -eq 200) { Write-Host 'boot ok (HTTP 200)'; exit 0 }
-              Start-Sleep -Seconds 5
+              Start-Sleep -Seconds 2
             }
             throw 'smoke failed: API never answered'
           } finally { try { Stop-Process -Id $proc.Id -Force } catch {} }
@@ -477,18 +550,20 @@ jobs:
       # Checkout FIRST: actions/checkout cleans the workspace by default and
       # would wipe downloaded artifacts placed here earlier.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24.21.0
-          cache: npm
+          persist-credentials: false
 
-      - run: npm ci
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
 
+      # Reads package-lock.json directly — skips downloading 300+ packages via npm ci.
       - name: SBOM (SPDX, production only)
-        run: npm sbom --omit=dev --sbom-format spdx > "webtun-${GITHUB_REF_NAME}.spdx.json"
+        run: |
+          npm sbom --package-lock-only --omit=dev --sbom-format spdx > "webtun-${GITHUB_REF_NAME}.spdx.json"
+          test -s "webtun-${GITHUB_REF_NAME}.spdx.json"
 
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: webtun-*
           merge-multiple: true
@@ -503,6 +578,7 @@ jobs:
       - name: Checksums for every asset
         run: |
           sha256sum *.exe *.AppImage *.deb *.dmg *.zip *.blockmap latest.yml latest-linux.yml latest-mac.yml > SHA256SUMS.txt
+          test -s SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Attest the checksums file (covers all assets by hash)
@@ -511,7 +587,7 @@ jobs:
           subject-path: SHA256SUMS.txt
 
       - name: Upload release assets
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           files: |
             *.exe

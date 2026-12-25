@@ -852,7 +852,7 @@ WORKSPACE_ROOT=/home/you/projects</pre></div>
       </section>
 
       <!-- ── SECURITY ── -->
-      <section id="security" data-title="Sessions PIN approval devices security review trusted browsers safe remember passkeys webauthn touch id face id windows hello yubikey multi-user RBAC roles admin operator viewer audit log CSV">
+      <section id="security" data-title="Sessions PIN approval devices security review trusted browsers safe remember passkeys webauthn touch id face id windows hello yubikey multi-user RBAC roles admin operator viewer audit log CSV lock workspace Alt L show PIN caps lock theme switcher">
         <div class="sec-head rv"><span class="sec-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" style="stroke:var(--ye)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span>
           <div><h2>Sessions &amp; security <a class="hash" href="#security" aria-label="Link to this section">#</a></h2></div>
         </div>
@@ -872,6 +872,8 @@ WORKSPACE_ROOT=/home/you/projects</pre></div>
           <li><b>Security section shortcuts.</b> Quick-jump chips at the top of Settings → Security (PIN, License, Sessions, Trusted browsers, Policy, Passkeys, Users &amp; roles, Audit log) scroll straight to each area and open collapsed ones.</li>
           <li><b>Rate-limited auth &amp; Security Audit Log</b> slow brute-force guessing, and every sign-in, session approval/revocation, PIN rotation, SSH key event, service control action, and runtime policy update is recorded to a persistent server-side audit log (<code class="inl">Settings → Security → Security Audit Log</code>) with live search, role filtering, and formula-safe JSON/CSV export.</li>
           <li><b>Runtime Access Policy</b> in <code class="inl">Settings → Security</code> lets administrators inspect and update allowed WebSocket origins and preview port allow-lists at runtime without restarting the server.</li>
+          <li><b>Lock workspace anytime.</b> Click <b>Lock</b> in <code class="inl">Settings → System</code>, choose <b>Lock Workspace</b> in the overflow menu, or press <kbd>Alt</kbd>+<kbd>L</kbd> to return to the sign-in screen immediately without clearing your bookmarks, drafts, or preferences.</li>
+          <li><b>Sign-in conveniences.</b> The sign-in screen includes a show/hide PIN toggle, an automatic Caps Lock warning while typing, and a top-right theme switcher so you can preview light or dark mode before unlocking.</li>
         </ul>
         <div class="call info rv"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" style="stroke:var(--tl)" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg><p><b>Trusted devices</b> remember you via a session token in the browser. Use them on personal machines; approve-and-forget on shared ones.</p></div>
       </section>
@@ -957,6 +959,7 @@ WORKSPACE_ROOT=/home/you/projects</pre></div>
           <div class="keyrow"><span class="combo">Right-click tab</span><span class="does">Tab menu (pin, color, close…)</span></div>
           <div class="keyrow"><span class="combo"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>R</kbd></span><span class="does">Refresh preview</span></div>
           <div class="keyrow"><span class="combo"><kbd>Alt</kbd><kbd>G</kbd></span><span class="does">Toggle Tile View grid</span></div>
+          <div class="keyrow"><span class="combo"><kbd>Alt</kbd><kbd>L</kbd></span><span class="does">Lock workspace and return to sign-in screen</span></div>
           <div class="keyrow"><span class="combo"><kbd>Esc</kbd></span><span class="does">Restore maximized tile (in Tile View) / Close menus / dialogs (in terminal passes to vim/TUI)</span></div>
         </div>
         <div class="code rv"><span class="lang">tip</span><button class="copy" data-copy="curl -s http://localhost:3000/api/version">Copy</button><pre>curl -s http://localhost:3000/api/version

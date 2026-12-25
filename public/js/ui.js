@@ -1190,6 +1190,7 @@ function showPinScreen() {
   removeFocusTrap();
   releaseWakeLock();
   document.getElementById('app').style.display = 'none';
+  try { if (typeof resetPinApertureUI === 'function') resetPinApertureUI(); } catch {}
   document.getElementById('pin-screen').classList.remove('hidden');
   document.getElementById('pin-input').value = '';
   document.getElementById('pin-error').textContent = '';

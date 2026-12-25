@@ -19,7 +19,7 @@ const editorBuffers = WebTunEditorBuffers.createStore({ storage: safeStorage });
 const panelState = editorBuffers.createSurface('panel');
 let hasTmux = false;
   let settings = {
-  theme: 'light', fontSize: 14, font: "'JetBrains Mono', 'SF Mono', 'Fira Code', Consolas, monospace",
+  theme: 'light', fontSize: 12, font: "'JetBrains Mono', 'SF Mono', 'Fira Code', Consolas, monospace",
   cursor: 'block', blink: true, scrollback: 5000, bell: false,
   mobilekeys: false, confirmclose: true, datasaver: false, autostart: false, keepAwake: false, termRightClick: true,
   gitEnabled: true, gitSimple: true, editorWrap: false, tabSize: 2, clipboardRead: false, clipboardWrite: false
@@ -541,6 +541,17 @@ async function signOut() {
   toast('Signed out on this device', 'info');
 }
 
+function lockApp() {
+  stopPendingPoll();
+  storeSessionToken('');
+  authToken = '';
+  window._appUnlocked = false;
+  const pinBtn = document.getElementById('pin-unlock-btn');
+  if (pinBtn) setBtnBusy(pinBtn, false);
+  showPinScreen();
+  toast('Locked — enter PIN to unlock', 'info');
+}
+
 async function submitPin() {
   const pinInput = document.getElementById('pin-input');
   const pinError = document.getElementById('pin-error');
@@ -590,6 +601,8 @@ async function submitPin() {
       pinError.textContent = r.error || 'Wrong PIN, try again';
       pinInput.value = '';
       pinInput.focus();
+      updatePinApertureUI(0);
+      triggerPinErrorState();
       void pinBox.offsetWidth;
       pinBox.classList.add('shake');
       // Progressive lockout: 3+ failures → 5s brake, doubling to a 30s cap.
@@ -601,6 +614,7 @@ async function submitPin() {
   } catch(e) {
     pinError.textContent = 'Connection failed. Is the server running?';
     pinInput.focus();
+    triggerPinErrorState();
     void pinBox.offsetWidth;
     pinBox.classList.add('shake');
   }
@@ -609,11 +623,120 @@ async function submitPin() {
 // Wrong-PIN counter + lockout deadline for the client-side brake above.
 let _pinFails = 0, _pinLockedUntil = 0;
 
+// Vault Aperture interactive micro-states (dial notch rotation, error recoil, unlock reveal)
+let _vaDialAngle = 0;
+let _vaLastPinLen = 0;
+let _vaUnlockTimer = null;
+let _vaErrorTimer = null;
+function updatePinApertureUI(len) {
+  const screen = document.getElementById('pin-screen');
+  const dial = document.getElementById('va-ring-dial');
+  const count = Math.max(0, Number(len) || 0);
+  if (count > _vaLastPinLen) _vaDialAngle += 30;
+  else if (count < _vaLastPinLen) _vaDialAngle -= 30;
+  if (count === 0) _vaDialAngle = 0;
+  _vaLastPinLen = count;
+  if (dial) dial.style.setProperty('--va-dial-rot', `${_vaDialAngle}deg`);
+  if (screen) screen.classList.toggle('has-input', count > 0);
+}
+function triggerPinErrorState() {
+  const screen = document.getElementById('pin-screen');
+  if (!screen) return;
+  clearTimeout(_vaErrorTimer);
+  screen.classList.remove('pin-error');
+  void screen.offsetWidth;
+  screen.classList.add('pin-error');
+  _vaErrorTimer = setTimeout(() => screen.classList.remove('pin-error'), 900);
+}
+function resetPinApertureUI() {
+  const screen = document.getElementById('pin-screen');
+  clearTimeout(_vaUnlockTimer);
+  clearTimeout(_vaErrorTimer);
+  _vaDialAngle = 0;
+  _vaLastPinLen = 0;
+  if (screen) screen.classList.remove('pin-unlocking', 'pin-error', 'has-input');
+  const dial = document.getElementById('va-ring-dial');
+  if (dial) dial.style.setProperty('--va-dial-rot', '0deg');
+  resetPinVisibility();
+  updatePinCapsHint(null);
+  syncPinThemeBtn();
+}
+
+const LIGHT_THEMES = ['light', 'catppuccin-latte', 'nord-light'];
+let _pinLastDarkTheme = 'tokyonight';
+function _isResolvedLightTheme() {
+  const cur = document.documentElement.dataset.theme || document.body?.dataset.theme || 'light';
+  return LIGHT_THEMES.includes(cur);
+}
+function syncPinThemeBtn() {
+  const btn = document.getElementById('pin-theme-btn');
+  if (!btn) return;
+  const isLight = _isResolvedLightTheme();
+  btn.dataset.resolvedMode = isLight ? 'light' : 'dark';
+  const label = isLight ? 'Switch to dark theme' : 'Switch to light theme';
+  btn.setAttribute('aria-label', label);
+  btn.setAttribute('title', label);
+}
+function togglePinTheme() {
+  const cur = document.documentElement.dataset.theme || 'light';
+  const isLight = LIGHT_THEMES.includes(cur);
+  if (!isLight) _pinLastDarkTheme = cur;
+  const enforce = window.licenseEnforce === true;
+  const plan = window.licensePlan || 'free';
+  const gated = enforce && plan === 'free';
+  const next = isLight
+    ? (gated ? 'system' : (_pinLastDarkTheme || 'tokyonight'))
+    : 'light';
+  if (typeof applyTheme === 'function') applyTheme(next);
+  syncPinThemeBtn();
+}
+function resetPinVisibility() {
+  const inp = document.getElementById('pin-input');
+  const btn = document.getElementById('pin-toggle-vis');
+  if (inp) inp.type = 'password';
+  if (btn) {
+    btn.setAttribute('aria-pressed', 'false');
+    btn.setAttribute('aria-label', 'Show PIN');
+    btn.setAttribute('title', 'Show PIN');
+  }
+}
+function togglePinVisibility() {
+  const inp = document.getElementById('pin-input');
+  const btn = document.getElementById('pin-toggle-vis');
+  if (!inp || !btn) return;
+  const show = inp.type === 'password';
+  inp.type = show ? 'text' : 'password';
+  btn.setAttribute('aria-pressed', show ? 'true' : 'false');
+  const label = show ? 'Hide PIN' : 'Show PIN';
+  btn.setAttribute('aria-label', label);
+  btn.setAttribute('title', label);
+  try { inp.focus({ preventScroll: true }); } catch {}
+}
+function updatePinCapsHint(event) {
+  const hint = document.getElementById('pin-caps-hint');
+  if (!hint) return;
+  const capsOn = !!(event && typeof event.getModifierState === 'function' && event.getModifierState('CapsLock'));
+  hint.hidden = !capsOn;
+}
+
 async function unlockApp(sessionMeta) {
   if (window._appUnlocked) return;
   window._appUnlocked = true;
-  document.getElementById('pin-screen').classList.add('hidden');
+  const pinScreen = document.getElementById('pin-screen');
   document.getElementById('app').style.display = 'flex';
+  const reducedMotion = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (pinScreen && !pinScreen.classList.contains('hidden') && !reducedMotion) {
+    pinScreen.classList.remove('pin-error');
+    pinScreen.classList.add('pin-unlocking');
+    clearTimeout(_vaUnlockTimer);
+    _vaUnlockTimer = setTimeout(() => {
+      pinScreen.classList.add('hidden');
+      pinScreen.classList.remove('pin-unlocking');
+    }, 420);
+  } else if (pinScreen) {
+    pinScreen.classList.add('hidden');
+    pinScreen.classList.remove('pin-unlocking');
+  }
   // Restore a persistent security triangle from unreviewed logins
   try { renderSecurityAlert(); } catch {}
   // Live session count on the coffee cup + slow refresh for stragglers
@@ -944,15 +1067,32 @@ uiActions.register("keydown", {
   "submit-pin": function (event) { if(event.key==='Enter'){event.preventDefault();return submitPin();} },
 });
 uiActions.register("input", {
-  "clear-pin-error": function () { const e = document.getElementById('pin-error'); if (e) e.textContent = ''; },
+  "clear-pin-error": function () {
+    const e = document.getElementById('pin-error');
+    if (e) e.textContent = '';
+    const pinEl = document.getElementById('pin-input');
+    document.getElementById('pin-screen')?.classList.remove('pin-error');
+    updatePinApertureUI(pinEl ? pinEl.value.length : 0);
+  },
 });
 // A real form submit (password-manager autofill, mobile Go key) unlocks too.
 // The click/Enter paths run first and setBtnBusy disables Unlock synchronously,
 // so the submit that follows a button click returns early in submitPin().
 document.getElementById('pin-box')?.addEventListener('submit', e => { e.preventDefault(); submitPin(); });
+const _pinInputCapsEl = document.getElementById('pin-input');
+if (_pinInputCapsEl) {
+  _pinInputCapsEl.addEventListener('keydown', updatePinCapsHint);
+  _pinInputCapsEl.addEventListener('keyup', updatePinCapsHint);
+  _pinInputCapsEl.addEventListener('focus', updatePinCapsHint);
+  _pinInputCapsEl.addEventListener('blur', () => updatePinCapsHint(null));
+}
+syncPinThemeBtn();
 uiActions.register("click", {
   "submit-pin": function (event) { return submitPin(); },
+  "toggle-pin-visibility": function (event) { return togglePinVisibility(); },
+  "toggle-pin-theme": function (event) { return togglePinTheme(); },
   "retry-server-now": function (event) { return retryServerNow(); },
   "open-last-server": function (event) { return openLastServer(); },
   "sign-out": function (event) { return signOut(); },
+  "lock-app": function (event) { return lockApp(); },
 });

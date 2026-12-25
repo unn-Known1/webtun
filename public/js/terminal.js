@@ -1155,7 +1155,7 @@ function initTerminal(tab) {
       const dx = e.touches[0].clientX - e.touches[1].clientX;
       const dy = e.touches[0].clientY - e.touches[1].clientY;
       _pinchStartDist = Math.hypot(dx, dy);
-      _pinchStartFontSize = term.options.fontSize || settings.fontSize || 14;
+      _pinchStartFontSize = term.options.fontSize || settings.fontSize || 12;
       return;
     }
     if (e.touches.length !== 1) {
@@ -1789,6 +1789,15 @@ function setupKeyboardShortcuts() {
       return;
     }
 
+    // Alt+L locks the workspace and returns to the sign-in screen:
+    if (e.altKey && !ctrl && !e.shiftKey && (e.key === 'l' || e.key === 'L')) {
+      if (window._appUnlocked && typeof lockApp === 'function') {
+        e.preventDefault();
+        lockApp();
+      }
+      return;
+    }
+
     // Tab cycling:
     if (ctrl && e.shiftKey && e.key === 'ArrowRight') { e.preventDefault(); cycleTab(1); return; }
     if (ctrl && e.shiftKey && e.key === 'ArrowLeft') { e.preventDefault(); cycleTab(-1); return; }
@@ -2270,6 +2279,7 @@ function toggleCtrlRow() {
   _ctrlRowOpen = !_ctrlRowOpen;
   shiftLatch = false; altLatch = false;
   applyMobileKeyBarState();
+  applyViewportState();
 }
 
 // ── OSC 133 Shell Integration & Scrollback Export ──
@@ -2542,8 +2552,14 @@ function applyMobileKeyBarState(opts) {
     }
   }
   if (ctrlRow) {
-    if (!_ctrlRowOpen || showSel) ctrlRow.style.display = 'none';
-    else ctrlRow.style.display = allowed ? 'flex' : 'none';
+    if (!_ctrlRowOpen || showSel || !allowed) {
+      ctrlRow.classList.remove('keyboard-docked');
+      ctrlRow.style.bottom = '';
+      ctrlRow.style.top = '';
+      ctrlRow.style.display = 'none';
+    } else {
+      ctrlRow.style.display = 'flex';
+    }
   }
   if (selRow) selRow.style.display = showSel ? 'flex' : 'none';
   const ctrlBtn = document.getElementById('ctrl-toggle-btn');
@@ -2602,6 +2618,9 @@ function applyViewportState() {
   const termKeyboard = anyKeyboard && terminalKeyboardFocused();
   const keysVisible = mobileKeys && getComputedStyle(mobileKeys).display !== 'none';
   const keysOffset = (termKeyboard && keysAllowed && keysVisible) ? (mobileKeys.offsetHeight || 44) : 0;
+  const ctrlShouldDock = !!(termKeyboard && keysAllowed && ctrlRow && _ctrlRowOpen && !termSelectMode);
+  const ctrlHeight = ctrlShouldDock ? (ctrlRow.offsetHeight || (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--mobilekey-h')) || 44)) : 0;
+  const totalKeysOffset = keysOffset + ctrlHeight;
 
   if (anyKeyboard) {
     // ONE owner for the inset. #editor-split-area is position:relative and is
@@ -2610,7 +2629,7 @@ function applyViewportState() {
     // Applying it to the child as well is what collapsed the terminal to a few
     // pixels and the editor panel with it.
     const cap = Math.max(0, terminalAvailableHeight() - MIN_TERM_H);
-    splitArea.style.marginBottom = Math.min(overlap + keysOffset, cap) + 'px';
+    splitArea.style.marginBottom = Math.min(overlap + totalKeysOffset, cap) + 'px';
     // Publish the raw overlap so fixed surfaces (toasts, sheets, context menus)
     // can clear the keyboard. They are position:fixed and were rendering behind
     // it because nothing told them how tall it is.
@@ -2624,9 +2643,18 @@ function applyViewportState() {
         mobileKeys.style.bottom = 'auto';
         mobileKeys.style.top = Math.max(0, visibleBottom - mobileKeys.offsetHeight) + 'px';
       }
-      if (ctrlRow && ctrlRow.classList.contains('keyboard-docked')) {
-        ctrlRow.style.bottom = 'auto';
-        ctrlRow.style.top = Math.max(0, visibleBottom - keysOffset - ctrlRow.offsetHeight) + 'px';
+      if (ctrlRow) {
+        if (ctrlShouldDock) {
+          ctrlRow.style.display = 'flex';
+          ctrlRow.classList.add('keyboard-docked');
+          ctrlRow.style.bottom = 'auto';
+          ctrlRow.style.top = Math.max(0, visibleBottom - keysOffset - (ctrlRow.offsetHeight || ctrlHeight)) + 'px';
+        } else {
+          ctrlRow.classList.remove('keyboard-docked');
+          ctrlRow.style.bottom = '';
+          ctrlRow.style.top = '';
+          ctrlRow.style.display = 'none';
+        }
       }
       // Optional rows sit in normal flow, so they end up under the keyboard.
       if (selRow) selRow.style.display = 'none';
@@ -2715,6 +2743,29 @@ function setupMobileKeys() {
     const terminalsEl = document.getElementById('terminals');
     if (terminalsEl) terminalsEl.style.marginBottom = '';
   }
+  wireMobileScrollCue('mkey-scroll');
+  wireMobileScrollCue('editor-header');
+}
+
+function wireMobileScrollCue(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const sync = () => {
+    const max = Math.max(0, el.scrollWidth - el.clientWidth);
+    el.classList.toggle('can-scroll-left', el.scrollLeft > 4);
+    el.classList.toggle('can-scroll-right', max > 4 && el.scrollLeft < max - 4);
+  };
+  if (!el._scrollCueWired) {
+    el._scrollCueWired = true;
+    el.addEventListener('scroll', sync, { passive: true });
+    window.addEventListener('resize', sync, { passive: true });
+    window._cleanups?.push(() => {
+      el.removeEventListener('scroll', sync);
+      window.removeEventListener('resize', sync);
+      el._scrollCueWired = false;
+    });
+  }
+  requestAnimationFrame(sync);
 }
 
 // ═══════════════════════════════════════════════════════

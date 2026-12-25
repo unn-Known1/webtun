@@ -266,6 +266,11 @@ See [the architecture guide](docs/SYSTEM_ARCHITECTURE_AND_DESIGN_PRINCIPLES.md) 
 
 ## Changelog
 
+### v2.4.9
+- **Open-Air Dial sign-in & offline screens** — redesigned both `#pin-screen` and `#offline-screen` with frameless Vault Aperture rings, a responsive mobile crown layout (with soft-keyboard collapse), show/hide PIN toggle, automatic Caps Lock hint, and a corner light/dark theme switcher.
+- **Quick-lock workflow & docs** — added a Lock button in `Settings → System`, a **Lock Workspace** item in the overflow menu, and the universal `Alt+L` shortcut; updated `docs.html` and the Keyboard Shortcuts modal.
+- **UI polish & sharpness pass** — modernized semantic tokens, theme contrast, sentence-case micro-headings, and static badge styling across the workspace; fixed subpixel text blur on `#settings-panel`, `#sidebar`, and `#notif-panel`, and tightened sticky file group headers.
+
 ### v2.4.8
 - **Security & reliability hardening** — unified session, passkey, safe-device resume, and WebSocket auth/RBAC checks; tightened CSP and WebSocket origin rules (with `FRAME_ANCESTORS` support for embedded previews) and removed remaining inline handlers.
 - **Supply-chain, file, and network safety** — gated remote installer scripts and project-local ESLint execution, hardened SSRF/DNS checks on tunnels and host pings, switched state persistence to atomic temp-file writes, and added optimistic conflict checks on file saves.

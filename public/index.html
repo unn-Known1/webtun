@@ -31,48 +31,157 @@
 <script defer src="/vendor/addon-webgl.js"></script>
 <!-- CodeMirror 6 (self-hosted local bundle, offline-safe, multi-cursor, folding, LSP-lite) -->
 <script defer src="/vendor/cm6.bundle.js"></script>
-<link rel="stylesheet" href="css/styles.css?v=2.4.8">
+<link rel="stylesheet" href="css/styles.css?v=2.4.9">
 </head>
 <body data-theme="light">
 <a class="skip-link" href="#content" data-action="focus-workspace-content">Skip to content</a>
-<script src="js/theme-init.js?v=2.4.8"></script>
+<script src="js/theme-init.js?v=2.4.9"></script>
 
 <!-- PIN Screen -->
 <div id="pin-screen">
-  <form id="pin-box" autocomplete="on">
-    <div class="pin-eyebrow">Secure access</div>
-    <h1 style="display:flex;align-items:center;justify-content:center;gap:6px"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><line x1="6" y1="8" x2="10" y2="8"/><line x1="6" y1="12" x2="10" y2="12"/><line x1="6" y1="16" x2="8" y2="16"/><line x1="12" y1="8" x2="18" y2="8"/><line x1="12" y1="12" x2="18" y2="12"/><line x1="12" y1="16" x2="16" y2="16"/><line x1="10" y1="16" x2="10" y2="16"/></svg>WebTun</h1>
-    <p>Enter PIN to continue</p>
-    <div id="pin-username-row" hidden style="margin-bottom:8px">
-      <input id="pin-username" type="text" name="username" placeholder="Username (multi-user)" autocomplete="username" maxlength="64" aria-label="Username">
-    </div>
-    <input id="pin-input" type="password" name="pin" placeholder="••••" autocomplete="current-password" maxlength="64" inputmode="text" aria-label="PIN code" aria-describedby="pin-error" data-keydown-action="submit-pin" data-input-action="clear-pin-error">
-    <div class="pin-remember-row">
-      <label class="pin-remember-label" for="pin-remember">
-        <input type="checkbox" id="pin-remember" checked>
-        <span>Remember this browser as safe</span>
-      </label>
-    </div>
-    <div id="pin-error" role="alert"></div>
-    <div style="margin-top:12px;display:flex;flex-direction:column;gap:8px;align-items:stretch">
-      <button type="submit" class="btn btn-primary" id="pin-unlock-btn" data-action="submit-pin">Unlock</button>
-      <button type="button" class="btn btn-ghost" id="pin-passkey-btn" data-action="login-with-passkey" hidden>Sign in with Passkey</button>
-    </div>
-    <div class="pin-hint">Protected by PIN • WebTun</div>
-  </form>
+  <button type="button" class="icon-btn pin-theme-btn" id="pin-theme-btn" data-action="toggle-pin-theme" aria-label="Switch to dark theme" title="Switch theme">
+    <svg class="pin-ico-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+    <svg class="pin-ico-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+  </button>
+  <div class="pin-card-frame">
+    <form id="pin-box" autocomplete="on">
+      <div class="pin-brand-crown">
+        <div class="pin-aperture-stage" aria-hidden="true">
+          <svg class="pin-aperture-svg" viewBox="0 0 600 600" fill="none">
+            <g class="va-crosshair">
+              <line x1="300" y1="18" x2="300" y2="62"/>
+              <line x1="300" y1="538" x2="300" y2="582"/>
+              <line x1="18" y1="300" x2="62" y2="300"/>
+              <line x1="538" y1="300" x2="582" y2="300"/>
+            </g>
+            <g class="va-ring-outer">
+              <circle cx="300" cy="300" r="268" stroke-dasharray="3 11"/>
+              <circle cx="300" cy="300" r="250" stroke-dasharray="84 36 22 44"/>
+            </g>
+            <g class="va-ring-dial" id="va-ring-dial">
+              <circle cx="300" cy="300" r="222" class="va-dial-track"/>
+              <circle cx="300" cy="300" r="222" class="va-dial-arcs" stroke-dasharray="68 48 16 48 68 48 16 48"/>
+              <g class="va-dial-ticks">
+                <line x1="300" y1="68" x2="300" y2="82"/>
+                <line x1="300" y1="68" x2="300" y2="82" transform="rotate(30 300 300)"/>
+                <line x1="300" y1="68" x2="300" y2="82" transform="rotate(60 300 300)"/>
+                <line x1="300" y1="68" x2="300" y2="82" transform="rotate(90 300 300)"/>
+                <line x1="300" y1="68" x2="300" y2="82" transform="rotate(120 300 300)"/>
+                <line x1="300" y1="68" x2="300" y2="82" transform="rotate(150 300 300)"/>
+                <line x1="300" y1="68" x2="300" y2="82" transform="rotate(180 300 300)"/>
+                <line x1="300" y1="68" x2="300" y2="82" transform="rotate(210 300 300)"/>
+                <line x1="300" y1="68" x2="300" y2="82" transform="rotate(240 300 300)"/>
+                <line x1="300" y1="68" x2="300" y2="82" transform="rotate(270 300 300)"/>
+                <line x1="300" y1="68" x2="300" y2="82" transform="rotate(300 300 300)"/>
+                <line x1="300" y1="68" x2="300" y2="82" transform="rotate(330 300 300)"/>
+              </g>
+              <circle cx="300" cy="78" r="3" class="va-dial-marker"/>
+            </g>
+            <g class="va-ring-inner">
+              <circle cx="300" cy="300" r="192" stroke-dasharray="44 28 14 40 32 38"/>
+            </g>
+          </svg>
+        </div>
+        <div class="pin-lock-emblem" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path class="va-shackle" d="M7.5 11V7.5a4.5 4.5 0 0 1 9 0V11"/>
+            <rect class="va-lock-body" x="4.5" y="11" width="15" height="9.5" rx="2.5"/>
+            <circle class="va-keyhole" cx="12" cy="15.7" r="1.3" fill="currentColor" stroke="none"/>
+          </svg>
+        </div>
+        <div class="pin-eyebrow">Secure access</div>
+        <h1 class="pin-title"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><line x1="6" y1="8" x2="10" y2="8"/><line x1="6" y1="12" x2="10" y2="12"/><line x1="6" y1="16" x2="8" y2="16"/><line x1="12" y1="8" x2="18" y2="8"/><line x1="12" y1="12" x2="18" y2="12"/><line x1="12" y1="16" x2="16" y2="16"/><line x1="10" y1="16" x2="10" y2="16"/></svg>WebTun</h1>
+      </div>
+      <p>Enter PIN to continue</p>
+      <div id="pin-username-row" class="pin-username-row" hidden>
+        <input id="pin-username" type="text" name="username" placeholder="Username (multi-user)" autocomplete="username" maxlength="64" aria-label="Username">
+      </div>
+      <div class="pin-input-wrap">
+        <input id="pin-input" type="password" name="pin" placeholder="••••" autocomplete="current-password" maxlength="64" inputmode="text" aria-label="PIN code" aria-describedby="pin-error pin-caps-hint" data-keydown-action="submit-pin" data-input-action="clear-pin-error">
+        <button type="button" class="icon-btn pin-vis-btn" id="pin-toggle-vis" data-action="toggle-pin-visibility" aria-label="Show PIN" aria-pressed="false" title="Show PIN">
+          <svg class="pin-ico-eye" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
+          <svg class="pin-ico-eye-off" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.4 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.52 13.52 0 0 0 2 12s3.6 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" y1="2" x2="22" y2="22"/></svg>
+        </button>
+      </div>
+      <div id="pin-caps-hint" class="pin-caps-hint" hidden>Caps Lock is on</div>
+      <div class="pin-remember-row">
+        <label class="pin-remember-label" for="pin-remember">
+          <input type="checkbox" id="pin-remember" checked>
+          <span>Remember this browser as safe</span>
+        </label>
+      </div>
+      <div id="pin-error" role="alert"></div>
+      <div class="pin-actions">
+        <button type="submit" class="btn btn-primary" id="pin-unlock-btn" data-action="submit-pin">Unlock</button>
+        <button type="button" class="btn btn-ghost" id="pin-passkey-btn" data-action="login-with-passkey" hidden>Sign in with Passkey</button>
+      </div>
+      <div class="pin-hint">Protected by PIN • WebTun</div>
+    </form>
+  </div>
 </div>
 
 <div id="offline-screen" class="hidden">
-  <div id="offline-box" role="alert" aria-labelledby="offline-title">
-    <div class="pin-eyebrow">Connection</div>
-    <h2 id="offline-title">Server offline</h2>
-    <p id="offline-detail">Can't reach the WebTun server. It may be starting up or stopped.</p>
-    <div id="offline-last"></div>
-    <div>
-      <button class="btn btn-primary" data-action="retry-server-now">Retry now</button>
-      <button class="btn" id="offline-open-last" data-action="open-last-server" style="display:none">Open last known server</button>
+  <div class="pin-card-frame">
+    <div id="offline-box" role="alert" aria-labelledby="offline-title">
+      <div class="pin-brand-crown">
+        <div class="pin-aperture-stage offline-aperture-stage" aria-hidden="true">
+          <svg class="pin-aperture-svg" viewBox="0 0 600 600" fill="none">
+            <g class="va-crosshair">
+              <line x1="300" y1="18" x2="300" y2="62"/>
+              <line x1="300" y1="538" x2="300" y2="582"/>
+              <line x1="18" y1="300" x2="62" y2="300"/>
+              <line x1="538" y1="300" x2="582" y2="300"/>
+            </g>
+            <g class="va-ring-outer">
+              <circle cx="300" cy="300" r="268" stroke-dasharray="3 11"/>
+              <circle cx="300" cy="300" r="250" stroke-dasharray="84 36 22 44"/>
+            </g>
+            <g class="va-ring-dial offline-ring-dial">
+              <circle cx="300" cy="300" r="222" class="va-dial-track"/>
+              <circle cx="300" cy="300" r="222" class="va-dial-arcs" stroke-dasharray="56 56 18 56 56 56 18 56"/>
+              <g class="va-dial-ticks">
+                <line x1="300" y1="68" x2="300" y2="82"/>
+                <line x1="300" y1="68" x2="300" y2="82" transform="rotate(30 300 300)"/>
+                <line x1="300" y1="68" x2="300" y2="82" transform="rotate(60 300 300)"/>
+                <line x1="300" y1="68" x2="300" y2="82" transform="rotate(90 300 300)"/>
+                <line x1="300" y1="68" x2="300" y2="82" transform="rotate(120 300 300)"/>
+                <line x1="300" y1="68" x2="300" y2="82" transform="rotate(150 300 300)"/>
+                <line x1="300" y1="68" x2="300" y2="82" transform="rotate(180 300 300)"/>
+                <line x1="300" y1="68" x2="300" y2="82" transform="rotate(210 300 300)"/>
+                <line x1="300" y1="68" x2="300" y2="82" transform="rotate(240 300 300)"/>
+                <line x1="300" y1="68" x2="300" y2="82" transform="rotate(270 300 300)"/>
+                <line x1="300" y1="68" x2="300" y2="82" transform="rotate(300 300 300)"/>
+                <line x1="300" y1="68" x2="300" y2="82" transform="rotate(330 300 300)"/>
+              </g>
+              <circle cx="300" cy="78" r="3" class="va-dial-marker"/>
+            </g>
+            <g class="va-ring-inner">
+              <circle cx="300" cy="300" r="192" stroke-dasharray="44 28 14 40 32 38"/>
+            </g>
+          </svg>
+        </div>
+        <div class="pin-lock-emblem offline-emblem" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="2" y1="2" x2="22" y2="22"/>
+            <path d="M8.5 16.5a5 5 0 0 1 7 0"/>
+            <path d="M2 8.82a15 15 0 0 1 4.17-2.65"/>
+            <path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76"/>
+            <path d="M16.85 11.25a10 10 0 0 1 2.22 1.68"/>
+            <path d="M5 13a10 10 0 0 1 5.24-2.76"/>
+            <circle cx="12" cy="20" r="1" fill="currentColor" stroke="none"/>
+          </svg>
+        </div>
+        <div class="pin-eyebrow">Connection</div>
+        <h2 id="offline-title" class="pin-title">Server offline</h2>
+      </div>
+      <p id="offline-detail">Can't reach the WebTun server. It may be starting up or stopped.</p>
+      <div id="offline-last"></div>
+      <div class="pin-actions">
+        <button class="btn btn-primary" data-action="retry-server-now">Retry now</button>
+        <button class="btn btn-ghost" id="offline-open-last" data-action="open-last-server" style="display:none">Open last known server</button>
+      </div>
+      <div class="pin-hint">Retrying automatically • WebTun</div>
     </div>
-    <div class="pin-hint">Retrying automatically • WebTun</div>
   </div>
 </div>
 
@@ -797,19 +906,20 @@
             <button class="mkey mkey-arrow" data-action="send-key-x1b-c" title="Arrow Right" aria-label="Arrow Right"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg></button>
           </div>
           <span class="mkey-sep"></span>
+          <button class="mkey mkey-sigint" data-action="send-key-x03" title="Ctrl+C (Interrupt)" aria-label="Interrupt">^C</button>
+          <button class="mkey mkey-sym" data-action="send-key" title="Slash">/</button>
+          <button class="mkey mkey-sym" data-action="send-key-2" title="Dash">-</button>
+          <button class="mkey mkey-sym" data-action="send-key-4" title="Pipe">|</button>
+          <button class="mkey mkey-sym" data-action="send-key-3" title="Tilde">~</button>
+          <button class="mkey mkey-sym" data-action="send-key-5" title="Underscore">_</button>
+          <span class="mkey-sep"></span>
           <button class="mkey mkey-snippets" data-action="toggle-cmd-lib" title="Snippets & Commands" aria-label="Snippets & Commands">⚡ Snippets</button>
           <span class="mkey-sep"></span>
-          <button class="mkey mkey-sigint" data-action="send-key-x03" title="Ctrl+C (Interrupt)" aria-label="Interrupt">^C</button>
           <button class="mkey" data-action="send-key-x04" title="Ctrl+D (EOF)" aria-label="EOF">^D</button>
           <button class="mkey" data-action="send-key-x1a" title="Ctrl+Z (Suspend)" aria-label="Suspend">^Z</button>
           <button class="mkey" data-action="send-key-x0c" title="Ctrl+L (Clear screen)" aria-label="Clear screen">^L</button>
           <button class="mkey" data-action="send-key-x12" title="Ctrl+R (Reverse search)" aria-label="Reverse search">^R</button>
           <span class="mkey-sep"></span>
-          <button class="mkey mkey-sym" data-action="send-key" title="Slash">/</button>
-          <button class="mkey mkey-sym" data-action="send-key-2" title="Dash">-</button>
-          <button class="mkey mkey-sym" data-action="send-key-3" title="Tilde">~</button>
-          <button class="mkey mkey-sym" data-action="send-key-4" title="Pipe">|</button>
-          <button class="mkey mkey-sym" data-action="send-key-5" title="Underscore">_</button>
           <button class="mkey mkey-sym" data-action="send-key-6" title="Dollar">$</button>
           <button class="mkey mkey-sym" data-action="send-key-7" title="Colon">:</button>
           <button class="mkey mkey-sym" data-action="send-key-8" title="Semicolon">;</button>
@@ -1154,7 +1264,7 @@
           </div>
           <div class="setting-row">
             <label for="s-fontsize">Font Size</label>
-            <input type="number" id="s-fontsize" min="8" max="32" value="14" data-change-action="apply-font-size">
+            <input type="number" id="s-fontsize" min="8" max="32" value="12" data-change-action="apply-font-size">
           </div>
           <div class="setting-row">
             <label for="s-font">Font Family</label>
@@ -1301,6 +1411,10 @@
             <label for="reset-settings-btn">Reset</label>
             <button class="btn btn-ghost btn-compact" id="reset-settings-btn" data-action="reset-settings">Reset settings</button>
           </div>
+          <div class="setting-row" data-keywords="lock sign in screen vault logout return">
+            <label for="lock-app-btn">Session</label>
+            <button type="button" class="btn btn-ghost btn-compact" id="lock-app-btn" data-action="lock-app" title="Lock workspace and return to sign-in screen">Lock</button>
+          </div>
           <div class="setting-row" data-keywords="exit quit close app shutdown stop server">
             <label for="exit-app-btn">Application</label>
             <button class="btn btn-danger btn-compact" id="exit-app-btn" data-action="exit-app" title="Stops the server and closes all sessions">Exit app</button>
@@ -1384,6 +1498,7 @@
   <button class="mm-item" role="menuitem" data-action="toggle-broadcast-input"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"/></svg> Broadcast Input</button>
   <button class="mm-item mobile-only-menu-item" role="menuitem" data-action="close-more-menu-find"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg> Find in Terminal</button>
   <button class="mm-item mobile-only-menu-item" id="mm-keep-awake-btn" role="menuitemcheckbox" aria-checked="false" data-action="toggle-keep-awake-mobile"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8h1a4 4 0 0 1 0 8h-1"/><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/></svg> <span id="mm-keep-awake-label">Keep Screen Awake</span></button>
+  <button class="mm-item" role="menuitem" data-action="close-more-menu-lock"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> Lock Workspace</button>
   <div class="mm-group-label" role="presentation">Help</div>
   <button class="mm-item" role="menuitem" data-action="close-more-menu-8"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 8h6M12 8v8"/><path d="m7 12 10-4"/><path d="m7 12 10 4"/></svg> Keyboard Shortcuts</button>
 </div>
@@ -1396,7 +1511,8 @@
     <span style="font-size:13px;font-weight:700;display:flex;align-items:center;gap:6px">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
       <span>Open Tabs</span>
-      <span id="tab-list-title-count" style="font-size:11px;padding:1px 6px;border-radius:10px;background:var(--bg4);color:var(--fg2)">1</span>
+      <span aria-hidden="true" style="color:var(--fg3);font-weight:400">·</span>
+      <span id="tab-list-title-count" style="font-size:11px;font-family:var(--font);font-weight:500;color:var(--fg3)">1</span>
     </span>
     <div style="display:flex;align-items:center;gap:4px">
       <button class="btn btn-ghost" data-action="hide-tab-menus" style="height:28px;padding:0 8px;font-size:11px;display:flex;align-items:center;gap:4px;color:var(--accent)" title="Active Terminal Sessions">
@@ -1766,6 +1882,7 @@
           <tr><td>Right-click tab</td><td>Tab menu (pin, color, close…)</td></tr>
           <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>Save editor file</td></tr>
           <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd></td><td>Refresh preview</td></tr>
+          <tr><td><kbd>Alt</kbd>+<kbd>L</kbd></td><td>Lock workspace and return to sign-in screen</td></tr>
           <tr><td><kbd>Esc</kbd></td><td>Close menus / dialogs (in terminal passes to vim/TUI)</td></tr>
         </tbody>
       </table>
@@ -2210,31 +2327,31 @@
 </div>
 
 <script defer src="/commands.js"></script>
-<script defer src="js/actions.js?v=2.4.8"></script>
-<script defer src="js/editor-buffers.js?v=2.4.8"></script>
-<script defer src="js/core.js?v=2.4.8"></script>
+<script defer src="js/actions.js?v=2.4.9"></script>
+<script defer src="js/editor-buffers.js?v=2.4.9"></script>
+<script defer src="js/core.js?v=2.4.9"></script>
 <script defer src="js/sync.js?v=2.5.0"></script>
-<script defer src="js/ui.js?v=2.4.8"></script>
-<script defer src="js/tabs.js?v=2.4.8"></script>
-<script defer src="js/terminal-connection.js?v=2.4.8"></script>
-<script defer src="js/terminal.js?v=2.4.8"></script>
-<script defer src="js/files.js?v=2.4.8"></script>
-<script defer src="js/transfers.js?v=2.4.8"></script>
+<script defer src="js/ui.js?v=2.4.9"></script>
+<script defer src="js/tabs.js?v=2.4.9"></script>
+<script defer src="js/terminal-connection.js?v=2.4.9"></script>
+<script defer src="js/terminal.js?v=2.4.9"></script>
+<script defer src="js/files.js?v=2.4.9"></script>
+<script defer src="js/transfers.js?v=2.4.9"></script>
 <script defer src="js/editor-worker.js?v=2.5.0"></script>
 <script defer src="js/editor-adapter.js?v=2.5.0"></script>
-<script defer src="js/editor-panel.js?v=2.4.8"></script>
-<script defer src="js/file-tabs.js?v=2.4.8"></script>
-<script defer src="js/preview.js?v=2.4.8"></script>
-<script defer src="js/viewers.js?v=2.4.8"></script>
-<script defer src="js/launchpad.js?v=2.4.8"></script>
-<script defer src="js/settings.js?v=2.4.8"></script>
-<script defer src="js/security.js?v=2.4.8"></script>
-<script defer src="js/ssh.js?v=2.4.8"></script>
-<script defer src="js/git.js?v=2.4.8"></script>
+<script defer src="js/editor-panel.js?v=2.4.9"></script>
+<script defer src="js/file-tabs.js?v=2.4.9"></script>
+<script defer src="js/preview.js?v=2.4.9"></script>
+<script defer src="js/viewers.js?v=2.4.9"></script>
+<script defer src="js/launchpad.js?v=2.4.9"></script>
+<script defer src="js/settings.js?v=2.4.9"></script>
+<script defer src="js/security.js?v=2.4.9"></script>
+<script defer src="js/ssh.js?v=2.4.9"></script>
+<script defer src="js/git.js?v=2.4.9"></script>
 <script defer src="js/services.js?v=2.5.0"></script>
-<script defer src="js/hosts.js?v=2.4.8"></script>
+<script defer src="js/hosts.js?v=2.4.9"></script>
 <script defer src="js/workspaces.js?v=2.5.0"></script>
 <script defer src="js/misc.js?v=2.5.0"></script>
-<script defer src="js/palette.js?v=2.4.8"></script>
+<script defer src="js/palette.js?v=2.4.9"></script>
 </body>
 </html>

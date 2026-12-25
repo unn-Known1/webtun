@@ -76,7 +76,7 @@ function saveSettings(opts) {
 }
 
 const DEFAULT_SETTINGS = {
-  theme: 'light', fontSize: 14, font: "'JetBrains Mono', 'SF Mono', 'Fira Code', Consolas, monospace",
+  theme: 'light', fontSize: 12, font: "'JetBrains Mono', 'SF Mono', 'Fira Code', Consolas, monospace",
   cursor: 'block', blink: true, scrollback: 5000, bell: false,
   mobilekeys: false, confirmclose: true, datasaver: false, autostart: false, keepAwake: false, termRightClick: true,
   screensaver: false, screensaverMin: 5, gitEnabled: true, gitSimple: true, sshEnabled: false,
@@ -581,6 +581,7 @@ function applyTheme(theme, save = true, opts = null) {
   const themeColor = getComputedStyle(document.documentElement || document.body).getPropertyValue('--bg2').trim();
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta && themeColor) meta.content = themeColor;
+  if (typeof syncPinThemeBtn === 'function') syncPinThemeBtn();
   if (save) {
     saveSettings(opts);
     if (!(opts && opts.fromSync) && window.wtSync && typeof window.wtSync.broadcastTheme === 'function') {
@@ -619,7 +620,7 @@ function updateThemeOptions() {
 }
 
 function applyFontSize(size) {
-  size = Math.max(8, Math.min(32, Number(size) || 14));
+  size = Math.max(8, Math.min(32, Number(size) || 12));
   settings.fontSize = size;
   // Clamped value written back so the input never shows an unvalidated number.
   try {
@@ -759,6 +760,12 @@ function closeTabMoreMenu() {
   const btn = document.getElementById('tab-more-btn');
   if (menu) menu.classList.remove('open');
   if (btn) { btn.classList.remove('active'); btn.setAttribute('aria-expanded', 'false'); }
+  if (window.innerWidth <= 768) {
+    const backdrop = document.getElementById('drawer-backdrop');
+    if (backdrop && !document.getElementById('sidebar')?.classList.contains('mobile-open') && !document.getElementById('settings-panel')?.classList.contains('open') && !document.getElementById('tab-list-menu')?.offsetParent && !document.getElementById('more-menu')?.classList.contains('open') && !document.getElementById('editor-more-menu')?.classList.contains('open')) {
+      backdrop.classList.remove('active', 'desktop-modal');
+    }
+  }
   document.removeEventListener('click', _closeTabMoreOnOutside, true);
 }
 function _closeTabMoreOnOutside(e) {
@@ -779,7 +786,10 @@ function toggleTabMoreMenu(e) {
   if (!menu) return;
   if (menu.classList.contains('open')) { closeTabMoreMenu(); return; }
   try { if (typeof hideAllCtxMenus === 'function') hideAllCtxMenus(); } catch {}
-  if (btn) {
+  if (window.innerWidth <= 768) {
+    menu.classList.remove('align-left');
+    document.getElementById('drawer-backdrop')?.classList.add('active');
+  } else if (btn) {
     const r = btn.getBoundingClientRect();
     menu.classList.toggle('align-left', r.right < 210);
   }
@@ -793,6 +803,12 @@ function closeEditorMoreMenu() {
   const btn = document.getElementById('editor-more-btn');
   if (menu) menu.classList.remove('open', 'flip-up');
   if (btn) { btn.classList.remove('active'); btn.setAttribute('aria-expanded', 'false'); }
+  if (window.innerWidth <= 768) {
+    const backdrop = document.getElementById('drawer-backdrop');
+    if (backdrop && !document.getElementById('sidebar')?.classList.contains('mobile-open') && !document.getElementById('settings-panel')?.classList.contains('open') && !document.getElementById('tab-list-menu')?.offsetParent && !document.getElementById('more-menu')?.classList.contains('open')) {
+      backdrop.classList.remove('active', 'desktop-modal');
+    }
+  }
   document.removeEventListener('click', _closeEditorMoreOnOutside, true);
 }
 function _closeEditorMoreOnOutside(e) {
@@ -813,7 +829,10 @@ function toggleEditorMoreMenu(e) {
   if (!menu) return;
   if (menu.classList.contains('open')) { closeEditorMoreMenu(); return; }
   try { if (typeof hideAllCtxMenus === 'function') hideAllCtxMenus(); } catch {}
-  if (btn) {
+  if (window.innerWidth <= 768) {
+    menu.classList.remove('flip-up');
+    document.getElementById('drawer-backdrop')?.classList.add('active');
+  } else if (btn) {
     const r = btn.getBoundingClientRect();
     menu.classList.toggle('flip-up', r.bottom + 260 > window.innerHeight && r.top > 260);
   }
@@ -1376,6 +1395,7 @@ uiActions.register("click", {
   "close-more-menu-7": function (event) { closeMoreMenu();openSshPanel(); },
   "close-more-menu-8": function (event) { closeMoreMenu();openShortcuts(); },
   "close-more-menu-find": function (event) { closeMoreMenu();if (typeof toggleTermSearch === 'function') return toggleTermSearch(); },
+  "close-more-menu-lock": function (event) { closeMoreMenu();if (typeof lockApp === 'function') return lockApp(); },
   "toggle-keep-awake-mobile": function (event) { closeMoreMenu();return toggleKeepAwake(!settings.keepAwake); },
   "rail-select": function (event) { return selectRailPane(this.dataset.rail); },
   "select-settings-category": function (event) { return selectSettingsCategory(this.dataset.settingsCat); },
