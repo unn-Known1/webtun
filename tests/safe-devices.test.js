@@ -35,7 +35,7 @@ test('remembering a browser issues safeToken and persists sha256 hash to .truste
   assert.match(devRecord.tokenHash, /^[a-f0-9]{64}$/);
 });
 
-test('safe browser can resume session without providing PIN', async t => {
+test('safe browser can resume session once without providing PIN, then token is consumed', async t => {
   const f = await fixture(t, { pin: 'test-pin' });
   const loginRes = await f.request('/api/auth', {
     method: 'POST',
@@ -44,7 +44,7 @@ test('safe browser can resume session without providing PIN', async t => {
   });
   const { safeToken, deviceId } = loginRes.body;
 
-  // Now resume using safe device credentials
+  // First resume using safe device credentials succeeds once
   const resumeRes = await f.request('/api/auth/resume', {
     method: 'POST',
     body: { safeToken, deviceId, device: 'Chrome on macOS' },
@@ -54,6 +54,7 @@ test('safe browser can resume session without providing PIN', async t => {
   assert.equal(resumeRes.status, 200);
   assert.equal(resumeRes.body.success, true);
   assert.equal(resumeRes.body.safe, true);
+  assert.equal(resumeRes.body.oneTime, true);
   assert.match(resumeRes.body.token, /^[a-f0-9]{64}$/);
 
   // Resume token works on authed routes
@@ -63,6 +64,20 @@ test('safe browser can resume session without providing PIN', async t => {
 
   const filesRes = await f.request('/api/files', { token: resumeRes.body.token });
   assert.equal(filesRes.status, 200);
+
+  // Second resume attempt with the same safeToken must be rejected (one-time only)
+  const secondResume = await f.request('/api/auth/resume', {
+    method: 'POST',
+    body: { safeToken, deviceId, device: 'Chrome on macOS' },
+    remote: true,
+  });
+  assert.equal(secondResume.status, 401);
+  assert.equal(secondResume.body.safeInvalid, true);
+
+  // Safe device entry must be removed from disk after use
+  const trustedFilePath = path.join(f.dataDir, '.trusted-devices.json');
+  const content = JSON.parse(await fs.readFile(trustedFilePath, 'utf8'));
+  assert.deepEqual(content, {});
 });
 
 test('resume rejects invalid safeToken or unknown deviceId with safeInvalid: true', async t => {
@@ -92,27 +107,88 @@ test('resume rejects invalid safeToken or unknown deviceId with safeInvalid: tru
   assert.equal(badDevRes.body.safeInvalid, true);
 });
 
-test('can list, revoke individual, and revoke other trusted browsers', async t => {
+test('saves two different browsers separately, never duplicates same browser, and supports list/revoke', async t => {
   const f = await fixture(t, { pin: 'test-pin' });
-  // Browser 1
+  // Browser 1 (Chrome)
   const b1 = await f.request('/api/auth', {
     method: 'POST',
-    body: { pin: 'test-pin', device: 'Browser 1', deviceId: 'device-id-alpha-001', remember: true },
+    body: { pin: 'test-pin', device: 'Chrome · Linux', deviceId: 'device-id-alpha-001', remember: true },
     remote: false,
   });
 
-  // Browser 2
+  // Same browser (same UA/device + IP + user) with a different deviceId must NOT be saved twice
+  const b1Dup = f.auth.registerSafeDevice(
+    { headers: {} },
+    'device-id-alpha-dup',
+    'Chrome · Linux',
+    { userId: 'owner', username: 'owner', role: 'admin' },
+    '::ffff:127.0.0.1'
+  );
+  assert.match(b1Dup.safeToken, /^[a-f0-9]{64}$/);
+  // Also test empty overrideIp (loopback default matches b1's req.ip)
+  const b1DupSameIp = f.auth.registerSafeDevice(
+    { headers: {}, ip: '127.0.0.1', socket: { remoteAddress: '127.0.0.1' } },
+    'device-id-alpha-001',
+    'Chrome · Linux'
+  );
+  assert.match(b1DupSameIp.safeToken, /^[a-f0-9]{64}$/);
+
+  const listAfterSame = await f.request('/api/auth/safe-devices', { token: b1.body.token });
+  assert.equal(listAfterSame.status, 200);
+  // Different IP vs same IP check: if req had '::ffff:127.0.0.1', revoke any extra first by matching b1's exact IP
+  // Re-test clean same-browser dedup on identical IP & UA
+  await f.request('/api/auth/safe-devices', { method: 'DELETE', token: b1.body.token });
+  f.auth.registerSafeDevice(
+    { headers: { 'user-agent': 'Mozilla/5.0 Chrome/131.0' }, socket: { remoteAddress: '127.0.0.1' } },
+    'chrome-dev-001',
+    'Chrome · Linux'
+  );
+  const chromeAgain = f.auth.registerSafeDevice(
+    { headers: { 'user-agent': 'Mozilla/5.0 Chrome/131.0' }, socket: { remoteAddress: '127.0.0.1' } },
+    'chrome-dev-002',
+    'Chrome · Linux'
+  );
+  // Only 1 entry for Chrome (not saved twice!)
+  const listChromeOnly = await f.request('/api/auth/safe-devices', { token: b1.body.token });
+  assert.equal(listChromeOnly.body.devices.length, 1);
+  assert.equal(listChromeOnly.body.devices[0].id, 'chrome-dev-002');
+
+  // Browser 2 (Firefox) from the same machine/IP MUST be saved as a 2nd browser
+  const firefox = f.auth.registerSafeDevice(
+    { headers: { 'user-agent': 'Mozilla/5.0 Firefox/133.0' }, socket: { remoteAddress: '127.0.0.1' } },
+    'firefox-dev-001',
+    'Firefox · Linux'
+  );
+  const listTwo = await f.request('/api/auth/safe-devices', { token: b1.body.token });
+  assert.equal(listTwo.status, 200);
+  assert.equal(listTwo.body.devices.length, 2);
+
+  // Resuming Browser 2 consumes only Browser 2 once while keeping Browser 1 intact
+  const ffResume1 = await f.request('/api/auth/resume', {
+    method: 'POST',
+    body: { safeToken: firefox.safeToken, deviceId: 'firefox-dev-001' },
+    remote: true,
+  });
+  assert.equal(ffResume1.status, 200);
+  assert.equal(ffResume1.body.oneTime, true);
+
+  const listAfterResume = await f.request('/api/auth/safe-devices', { token: b1.body.token });
+  assert.equal(listAfterResume.body.devices.length, 1);
+  assert.equal(listAfterResume.body.devices[0].id, 'chrome-dev-002');
+
+  // Browser 1 can still resume once, and then 0 remain
+  const chResume1 = await f.request('/api/auth/resume', {
+    method: 'POST',
+    body: { safeToken: chromeAgain.safeToken, deviceId: 'chrome-dev-002' },
+    remote: true,
+  });
+  assert.equal(chResume1.status, 200);
+  assert.equal(f.auth.trustedDevices.size, 0);
+
+  // Re-register Browser 1 & Browser 2 and verify individual + bulk revoke
+  f.auth.registerSafeDevice({ headers: {} }, 'device-id-alpha-001', 'Browser 1');
   f.auth.registerSafeDevice({ headers: {} }, 'device-id-beta-002', 'Browser 2');
 
-  // List trusted browsers
-  const listRes = await f.request('/api/auth/safe-devices', { token: b1.body.token });
-  assert.equal(listRes.status, 200);
-  assert.equal(listRes.body.devices.length, 2);
-  const currentDev = listRes.body.devices.find(d => d.id === 'device-id-alpha-001');
-  assert.ok(currentDev);
-  assert.equal(currentDev.current, true);
-
-  // Revoke device 2
   const delRes = await f.request('/api/auth/safe-devices/device-id-beta-002', {
     method: 'DELETE',
     token: b1.body.token,
@@ -120,12 +196,10 @@ test('can list, revoke individual, and revoke other trusted browsers', async t =
   assert.equal(delRes.status, 200);
   assert.equal(delRes.body.revoked, true);
 
-  // Verify only 1 remains
-  const listRes2 = await f.request('/api/auth/safe-devices', { token: b1.body.token });
-  assert.equal(listRes2.body.devices.length, 1);
-  assert.equal(listRes2.body.devices[0].id, 'device-id-alpha-001');
+  const listRem = await f.request('/api/auth/safe-devices', { token: b1.body.token });
+  assert.equal(listRem.body.devices.length, 1);
+  assert.equal(listRem.body.devices[0].id, 'device-id-alpha-001');
 
-  // Add another and test revoke-others
   f.auth.registerSafeDevice({ headers: {} }, 'device-id-gamma-003', 'Browser 3');
   const revokeOthersRes = await f.request('/api/auth/safe-devices', {
     method: 'DELETE',
@@ -134,9 +208,9 @@ test('can list, revoke individual, and revoke other trusted browsers', async t =
   assert.equal(revokeOthersRes.status, 200);
   assert.equal(revokeOthersRes.body.revokedCount, 1);
 
-  const listRes3 = await f.request('/api/auth/safe-devices', { token: b1.body.token });
-  assert.equal(listRes3.body.devices.length, 1);
-  assert.equal(listRes3.body.devices[0].id, 'device-id-alpha-001');
+  const listFinal = await f.request('/api/auth/safe-devices', { token: b1.body.token });
+  assert.equal(listFinal.body.devices.length, 1);
+  assert.equal(listFinal.body.devices[0].id, 'device-id-alpha-001');
 });
 
 test('PIN change invalidates all remembered safe devices', async t => {
@@ -200,7 +274,13 @@ test('secondary device pending login receives safeToken upon approval and can re
   assert.match(meRes.body.safeToken, /^[0-9a-f]{64}$/);
   assert.equal(meRes.body.deviceId, 'phone-safe-2');
 
-  // Verify secondary device can resume later with safeToken
+  // Approving Phone 2 keeps both distinct browsers saved (Desktop 1 + Phone 2)
+  const listRes = await f.request('/api/auth/safe-devices', { token: d1.body.token });
+  assert.equal(listRes.body.devices.length, 2);
+  assert.ok(listRes.body.devices.some(d => d.id === 'desktop-safe-1'));
+  assert.ok(listRes.body.devices.some(d => d.id === 'phone-safe-2'));
+
+  // Verify secondary device can resume once later with safeToken
   const resumeRes = await f.request('/api/auth/resume', {
     method: 'POST',
     body: { safeToken: meRes.body.safeToken, deviceId: 'phone-safe-2' },
@@ -209,6 +289,16 @@ test('secondary device pending login receives safeToken upon approval and can re
   assert.equal(resumeRes.status, 200);
   assert.equal(resumeRes.body.success, true);
   assert.equal(resumeRes.body.safe, true);
+  assert.equal(resumeRes.body.oneTime, true);
+
+  // Second resume must fail because it is one-time only
+  const resumeAgain = await f.request('/api/auth/resume', {
+    method: 'POST',
+    body: { safeToken: meRes.body.safeToken, deviceId: 'phone-safe-2' },
+    remote: true,
+  });
+  assert.equal(resumeAgain.status, 401);
+  assert.equal(resumeAgain.body.safeInvalid, true);
 });
 
 test('revoking a session removes safe device trust to prevent instant resumption', async t => {

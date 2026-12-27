@@ -445,6 +445,7 @@ async function tryResumeSession() {
       }).then(res => res.json());
 
       if (r && r.success && r.token) {
+        clearSafeDevice();
         authToken = r.token;
         storeSessionToken(r.token);
         if (r.deviceId) {

@@ -326,9 +326,10 @@ app.use((req, res, next) => {
     const ct = String(res.getHeader('Content-Type') || '');
     if (/text\/event-stream/i.test(ct)) return;
 
-    const cl = Number(res.getHeader('Content-Length'));
-    if (cl > 0 && cl < 1024) return;
-    if (!cl && chunk && Buffer.isBuffer(chunk) && chunk.length < 512) return;
+    const clHeader = res.getHeader('Content-Length');
+    const cl = Number(clHeader);
+    if (clHeader !== undefined && Number.isFinite(cl) && cl < 1024) return;
+    if (clHeader === undefined && chunk && Buffer.isBuffer(chunk) && chunk.length < 512) return;
 
     compress = /text|json|javascript|css|xml|svg|html|font|csv/.test(ct);
     if (compress) {
@@ -337,6 +338,7 @@ app.use((req, res, next) => {
       try { res.append('Vary', 'Accept-Encoding'); } catch {}
       res.removeHeader('Content-Length');
       stream = useBr ? zlib.createBrotliCompress(BROTLI_FAST_OPTS) : zlib.createGzip(GZIP_FAST_OPTS);
+      let waitStreamDrain = false;
       stream.on('data', (c) => {
         try {
           if (!origWrite(c)) {
@@ -345,29 +347,44 @@ app.use((req, res, next) => {
             res.once('drain', () => {
               drained = true;
               if (stream && !stream.destroyed) stream.resume();
+              if (waitStreamDrain && stream && !stream.writableNeedDrain && !ended) {
+                waitStreamDrain = false;
+              }
             });
           }
         } catch {
           cleanupStream();
         }
       });
+      stream.on('drain', () => {
+        if (waitStreamDrain && drained && !ended) {
+          waitStreamDrain = false;
+          res.emit('drain');
+        }
+      });
       stream.on('error', () => {
         cleanupStream();
         if (!ended) { ended = true; try { origEnd(); } catch {} }
       });
+      stream._markWaitDrain = () => { waitStreamDrain = true; };
     }
   }
 
   res.write = function (chunk, encoding, cb) {
+    if (typeof encoding === 'function') { cb = encoding; encoding = undefined; }
     decide(chunk);
     if (!compress || !stream) return origWrite(chunk, encoding, cb);
-    if (typeof encoding === 'function') { cb = encoding; encoding = undefined; }
-    const ok = chunk ? stream.write(chunk, encoding, cb) : true;
-    if (!ok && cb && !chunk) process.nextTick(cb);
+    if (!chunk || chunk.length === 0) {
+      if (cb) process.nextTick(cb);
+      return drained && !stream.writableNeedDrain;
+    }
+    const ok = stream.write(chunk, encoding, cb);
+    if (!ok && stream._markWaitDrain) stream._markWaitDrain();
     return ok && drained;
   };
 
   res.end = function (chunk, encoding, cb) {
+    if (ended) return this;
     if (typeof chunk === 'function') { cb = chunk; chunk = undefined; encoding = undefined; }
     else if (typeof encoding === 'function') { cb = encoding; encoding = undefined; }
     decide(chunk);
@@ -380,8 +397,9 @@ app.use((req, res, next) => {
       if (cb) try { cb(); } catch {}
     };
     s.once('end', finish);
-    if (chunk && !s.destroyed) s.write(chunk, encoding);
+    if (chunk && chunk.length > 0 && !s.destroyed) s.write(chunk, encoding);
     if (!s.destroyed) s.end();
+    return this;
   };
 
   next();
@@ -456,8 +474,8 @@ let _migrated = false;
 function migrateLegacyState() {
   if (_migrated) return;
   _migrated = true;
-  const _secretFiles = new Set(['.env', '.tunnels.json', '.ssh-state.json', '.trusted-devices.json', '.webauthn.json', '.users.json', 'license.json', 'pending-licenses.json', 'audit-log.json']);
-  for (const _f of ['.env', '.cmdhist.json', '.tunnels.json', '.ssh-state.json', '.trusted-devices.json', '.webauthn.json', '.users.json', 'hosts.json', 'license.json', 'pending-licenses.json', 'tunnel-url.txt', 'audit-log.json', 'library.json', 'bookmarks.json', 'policy.json', '.alerts.json']) {
+  const _secretFiles = new Set(['.env', '.tunnels.json', '.ssh-state.json', '.trusted-devices.json', '.webauthn.json', '.users.json', '.machine-id', 'license.json', 'pending-licenses.json', 'audit-log.json']);
+  for (const _f of ['.env', '.cmdhist.json', '.tunnels.json', '.ssh-state.json', '.trusted-devices.json', '.webauthn.json', '.users.json', '.machine-id', 'hosts.json', 'license.json', 'pending-licenses.json', 'tunnel-url.txt', 'audit-log.json', 'library.json', 'bookmarks.json', 'policy.json', '.alerts.json']) {
     try {
       const _dst = path.join(DATA_DIR, _f), _src = path.join(__dirname, _f);
       if (DATA_DIR !== __dirname && !fs.existsSync(_dst) && fs.existsSync(_src)) {
@@ -563,6 +581,8 @@ function licenseStatusJson() {
     expiry: st.expiry,
     grace: st.grace,
     expired: st.expired,
+    machineId: st.machineId || licenseLib.getMachineId(),
+    boundToMachine: !!st.boundToMachine,
     limits: {
       tunnels: lim.tunnels === Infinity ? -1 : lim.tunnels,
       devices: lim.devices,
@@ -572,7 +592,11 @@ function licenseStatusJson() {
 }
 
 app.get('/api/license/status', checkPin, (req, res) => {
-  try { res.json(licenseStatusJson()); } catch (e) { sendErr(res, e, 500); }
+  try {
+    const data = licenseStatusJson();
+    if (isViewerReq(req)) data.machineId = '';
+    res.json(data);
+  } catch (e) { sendErr(res, e, 500); }
 });
 
 app.post('/api/license', authRateLimiter, checkPin, requireRole('admin'), (req, res) => {

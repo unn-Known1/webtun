@@ -31,11 +31,11 @@
 <script defer src="/vendor/addon-webgl.js"></script>
 <!-- CodeMirror 6 (self-hosted local bundle, offline-safe, multi-cursor, folding, LSP-lite) -->
 <script defer src="/vendor/cm6.bundle.js"></script>
-<link rel="stylesheet" href="css/styles.css?v=2.4.9">
+<link rel="stylesheet" href="css/styles.css?v=2.5.0">
 </head>
 <body data-theme="light">
 <a class="skip-link" href="#content" data-action="focus-workspace-content">Skip to content</a>
-<script src="js/theme-init.js?v=2.4.9"></script>
+<script src="js/theme-init.js?v=2.5.0"></script>
 
 <!-- PIN Screen -->
 <div id="pin-screen">
@@ -107,7 +107,7 @@
       <div class="pin-remember-row">
         <label class="pin-remember-label" for="pin-remember">
           <input type="checkbox" id="pin-remember" checked>
-          <span>Remember this browser as safe</span>
+          <span>Remember this browser once</span>
         </label>
       </div>
       <div id="pin-error" role="alert"></div>
@@ -1245,6 +1245,13 @@
             <button class="btn btn-ghost" data-action="refresh-license" title="Refresh license status" aria-label="Refresh license status">Refresh</button>
           </div>
           <div id="lic-status" class="settings-help">Free plan — community use.</div>
+          <div class="setting-row settings-tunnel-field">
+            <label for="lic-machine-id">Machine ID</label>
+            <div class="settings-input-action">
+              <input class="code-font" type="text" id="lic-machine-id" readonly value="" placeholder="Loading…" aria-label="Machine ID">
+              <button type="button" class="btn btn-ghost" id="lic-copy-machine-btn" data-action="copy-license-machine-id">Copy</button>
+            </div>
+          </div>
           <div class="setting-row">
             <label for="lic-key">Key</label>
             <input class="code-font" type="text" id="lic-key" autocomplete="off" spellcheck="false" placeholder="wt1.… (Pro or Team)" data-input-action="clear-field-error-lic-field-error">
@@ -1320,7 +1327,7 @@
           <div class="settings-actions">
             <button class="btn btn-ghost flex-fill" data-action="revoke-other-safe-devices">Revoke other trusted browsers</button>
           </div>
-          <div class="settings-help">Browsers marked as safe skip the PIN prompt. Revoking removes saved trust.</div>
+          <div class="settings-help">Each distinct browser can be saved once (no duplicates) for 1 automatic PIN-less resume.</div>
           <details class="billing-controls" id="runtime-policy-details" style="margin-top:12px">
             <summary>Network &amp; Preview Policy</summary>
             <div class="setting-row" style="margin-top:8px">
@@ -2520,31 +2527,31 @@
 </div>
 
 <script defer src="/commands.js"></script>
-<script defer src="js/actions.js?v=2.4.9"></script>
-<script defer src="js/editor-buffers.js?v=2.4.9"></script>
-<script defer src="js/core.js?v=2.4.9"></script>
+<script defer src="js/actions.js?v=2.5.0"></script>
+<script defer src="js/editor-buffers.js?v=2.5.0"></script>
+<script defer src="js/core.js?v=2.5.0"></script>
 <script defer src="js/sync.js?v=2.5.0"></script>
-<script defer src="js/ui.js?v=2.4.9"></script>
-<script defer src="js/tabs.js?v=2.4.9"></script>
-<script defer src="js/terminal-connection.js?v=2.4.9"></script>
-<script defer src="js/terminal.js?v=2.4.9"></script>
-<script defer src="js/files.js?v=2.4.9"></script>
-<script defer src="js/transfers.js?v=2.4.9"></script>
+<script defer src="js/ui.js?v=2.5.0"></script>
+<script defer src="js/tabs.js?v=2.5.0"></script>
+<script defer src="js/terminal-connection.js?v=2.5.0"></script>
+<script defer src="js/terminal.js?v=2.5.0"></script>
+<script defer src="js/files.js?v=2.5.0"></script>
+<script defer src="js/transfers.js?v=2.5.0"></script>
 <script defer src="js/editor-worker.js?v=2.5.0"></script>
 <script defer src="js/editor-adapter.js?v=2.5.0"></script>
-<script defer src="js/editor-panel.js?v=2.4.9"></script>
-<script defer src="js/file-tabs.js?v=2.4.9"></script>
-<script defer src="js/preview.js?v=2.4.9"></script>
-<script defer src="js/viewers.js?v=2.4.9"></script>
-<script defer src="js/launchpad.js?v=2.4.9"></script>
-<script defer src="js/settings.js?v=2.4.9"></script>
-<script defer src="js/security.js?v=2.4.9"></script>
-<script defer src="js/ssh.js?v=2.4.9"></script>
-<script defer src="js/git.js?v=2.4.9"></script>
+<script defer src="js/editor-panel.js?v=2.5.0"></script>
+<script defer src="js/file-tabs.js?v=2.5.0"></script>
+<script defer src="js/preview.js?v=2.5.0"></script>
+<script defer src="js/viewers.js?v=2.5.0"></script>
+<script defer src="js/launchpad.js?v=2.5.0"></script>
+<script defer src="js/settings.js?v=2.5.0"></script>
+<script defer src="js/security.js?v=2.5.0"></script>
+<script defer src="js/ssh.js?v=2.5.0"></script>
+<script defer src="js/git.js?v=2.5.0"></script>
 <script defer src="js/services.js?v=2.5.0"></script>
-<script defer src="js/hosts.js?v=2.4.9"></script>
+<script defer src="js/hosts.js?v=2.5.0"></script>
 <script defer src="js/workspaces.js?v=2.5.0"></script>
 <script defer src="js/misc.js?v=2.5.0"></script>
-<script defer src="js/palette.js?v=2.4.9"></script>
+<script defer src="js/palette.js?v=2.5.0"></script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-const CACHE = 'webtun-v86';
+const CACHE = 'webtun-v91';
 const PRECACHE = [
   '/',
   '/index.html',
@@ -103,10 +103,15 @@ self.addEventListener('fetch', e => {
   const isNavigation = e.request.mode === 'navigate' || (url.pathname === '/') || (url.pathname.endsWith('.html') && e.request.mode === 'same-origin');
   if (isNavigation) {
     e.respondWith(
-      fetch(e.request).then(res => {
+      fetch(e.request).then(async res => {
         if (res && res.status === 200 && res.type !== 'opaque') {
           const clone = res.clone();
           caches.open(CACHE).then(c => { try { c.put(e.request, clone); } catch {} });
+          return res;
+        }
+        if (res && res.status >= 500) {
+          const cached = await caches.match(e.request) || await caches.match('/index.html');
+          if (cached) return cached;
         }
         return res;
       }).catch(() =>
@@ -122,10 +127,15 @@ self.addEventListener('fetch', e => {
   // cached scripts across upgrades, while still falling back cleanly offline.
   if (url.pathname.startsWith('/js/') || url.pathname.startsWith('/css/')) {
     e.respondWith(
-      fetch(e.request).then(res => {
+      fetch(e.request).then(async res => {
         if (res && res.status === 200 && res.type !== 'opaque') {
           const clone = res.clone();
           caches.open(CACHE).then(c => { try { c.put(e.request, clone); } catch {} });
+          return res;
+        }
+        if (res && res.status >= 500) {
+          const cached = await caches.match(e.request) || await caches.match(e.request, { ignoreSearch: true });
+          if (cached) return cached;
         }
         return res;
       }).catch(() =>

@@ -23,6 +23,7 @@ tunnel-url.txt
 hosts.json
 license.json
 pending-licenses.json
+.machine-id
 audit-log.json
 library.json
 bookmarks.json

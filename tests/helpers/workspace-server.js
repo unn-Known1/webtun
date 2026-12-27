@@ -77,7 +77,7 @@ async function createWorkspaceServer(options = {}) {
   });
   app.get('/api/home',auth.checkPin,(req,res) => res.json({ home: workspace, workspace, defaultDirectory: workspace, fullFilesystem: false, hostname: 'test-workspace', platform: process.platform }));
   app.get('/api/billing/renewals',auth.checkPin,(req,res) => res.json({ renewals: [] }));
-  app.get('/api/license/status',auth.checkPin,(req,res) => res.json({ configured: false, enforce: false, plan: 'community', limits: {} }));
+  app.get('/api/license/status',auth.checkPin,(req,res) => res.json({ configured: false, enforce: false, plan: 'community', machineId: 'wtm_testworkspace0000000000', limits: {} }));
   app.get('/api/history',auth.checkPin,(req,res) => res.json({ items: [], max: 50 }));
   app.get('/api/system',auth.checkPin,(req,res) => res.json({
     hostname: 'test-workspace', platform: process.platform, uptime: 100,

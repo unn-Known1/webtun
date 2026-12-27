@@ -23,7 +23,7 @@ test('workspace boots without script errors and fits the viewport', async ({ pag
   expect(errors).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await expect(page.locator('.lp-new')).toBeVisible();
-  await expect(page.locator('.lp-quick button')).toHaveCount(3);
+  await expect(page.locator('.lp-quick button')).toHaveCount(4);
   await expect(page.locator('#lp-pulse')).toContainText('25%');
   const unknown = await page.evaluate(() => {
     const events = { 'data-action':'click', 'data-change-action':'change', 'data-input-action':'input', 'data-keydown-action':'keydown' };

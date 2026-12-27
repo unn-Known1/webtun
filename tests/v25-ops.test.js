@@ -302,4 +302,23 @@ test('v2.5 files resolve honors workspace confinement and diagnostics detects JS
   });
   assert.equal(diagOk.status, 200);
   assert.equal(diagOk.body.diagnostics.length, 0);
+
+  await fsp.writeFile(path.join(f.workspace, 'src', 'bad.json'), '{\n  "a": \n}\n');
+  await fsp.writeFile(path.join(f.workspace, 'src', 'ok.json'), '{"a":1}\n');
+  const diagBadJson = await f.req('/api/files/diagnostics', {
+    token: tok,
+    method: 'POST',
+    body: { path: path.join(f.workspace, 'src', 'bad.json') },
+  });
+  assert.equal(diagBadJson.status, 200);
+  assert.equal(diagBadJson.body.diagnostics.length, 1);
+  assert.equal(diagBadJson.body.diagnostics[0].source, 'json');
+
+  const diagOkJson = await f.req('/api/files/diagnostics', {
+    token: tok,
+    method: 'POST',
+    body: { path: path.join(f.workspace, 'src', 'ok.json') },
+  });
+  assert.equal(diagOkJson.status, 200);
+  assert.equal(diagOkJson.body.diagnostics.length, 0);
 });

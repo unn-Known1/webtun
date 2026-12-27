@@ -197,6 +197,8 @@ It's also built into the app: open `/docs` on any running instance, or Settings 
 | `SSH_PORT` | Expected SSH port shown in Settings → SSH Access | `2222` |
 | `CLOUDFLARE_TUNNEL_TOKEN` | Auto-start a persistent Named Cloudflare Tunnel on boot (requires `PIN`) | none |
 | `WEBTUN_LICENSE_PUBLIC_KEY` | PEM public key that activates license caps (Free 2 tunnels / 3 devices) and Pro/Team keys | unset (caps dormant) |
+| `WEBTUN_REQUIRE_MACHINE_ID` | Require license keys to include this server's unique Machine ID (`true`/`1`) | `false` |
+| `WEBTUN_UPDATE_CHECK` | Check npm registry on startup and every 12 h for newer WebTun releases | `true` |
 | `LICENSE_PRIVATE_KEY` | PEM private key for minting keys via webhook or `scripts/mint-license.js` (signer only, never on the server) | none |
 | `STRIPE_SECRET_KEY` | Enables `POST /api/billing/checkout` (Checkout Sessions via Stripe API) | none |
 | `STRIPE_WEBHOOK_SECRET` | Verifies `POST /api/billing/webhook` signatures (HMAC, no Stripe SDK) | none |
@@ -242,7 +244,7 @@ See [the architecture guide](docs/SYSTEM_ARCHITECTURE_AND_DESIGN_PRINCIPLES.md) 
 - PIN authentication on all API endpoints (`x-pin-token` header or `?token=` query)
 - Change the PIN anytime from Settings → Security (applies instantly, saved to `.env`; fresh sessions need another session's approval while others are signed in)
 - New devices sign in with the PIN but stay locked until an existing session approves them — see active sessions in Settings → Security
-- **Remember safe browsers** — check "Remember this browser as safe" to bypass PIN entry on subsequent visits; view or revoke remembered devices in Settings → Security
+- **Remember this browser once** — check "Remember this browser once" to allow one automatic PIN-less resume (each distinct browser is saved separately without duplicating the same browser, and each token is consumed on use); view or revoke in Settings → Security
 - CSP headers restrict script sources to CDN
 - WebSocket origin check prevents cross-site hijacking
 - Per-IP rate limiting on auth and search endpoints
@@ -265,6 +267,13 @@ See [the architecture guide](docs/SYSTEM_ARCHITECTURE_AND_DESIGN_PRINCIPLES.md) 
 ---
 
 ## Changelog
+
+### v2.5.0
+- **Self-hosted CodeMirror 6 & diagnostics** — bundled CodeMirror 6 locally (`public/vendor/cm6.bundle.js`) for full offline editing with multi-cursor, folding, Web Worker symbol indexing/autocomplete, Git diff gutter, and save diagnostics (`JS`/`JSON`/`Python`/`Shell`) with jump-to-line drawer.
+- **Workspace presets, cross-tab sync & fleet tools** — added named Workspace Presets, `BroadcastChannel` theme/state sync across tabs, Docker/Podman Compose stack grouping, Scheduled Jobs (`systemd` timers + `cron`), structured log severity filtering, and Team multi-host batch snippet execution.
+- **Historical telemetry & resource alerts** — added 15 m / 1 h / 24 h telemetry history SVG charts, sustained threshold alerting to Launchpad/notifications, and background npm update alerts (responsive banner, Settings badge, modal, and `WEBTUN_UPDATE_CHECK` toggle).
+- **Machine-locked licensing & hot-reloaded keys** — added persistent unique per-install Machine ID (`DATA_DIR/.machine-id`, `wtm_...`) with `--machine` minting, optional `WEBTUN_REQUIRE_MACHINE_ID=true` enforcement, `.env` hot-reload for `WEBTUN_LICENSE_PUBLIC_KEY`, 3-tier comparison matrix, and 7-day grace banner.
+- **Security, reliability & UI polish** — made "Remember this browser once" save distinct browsers separately without duplicating the same browser and consume each token on use, fixed proxied HTTP response compression backpressure for large static bundles, wrapped mobile Security quick-jump chips inside the Settings drawer, and fixed desktop/mobile Launchpad/Settings regressions.
 
 ### v2.4.9
 - **Open-Air Dial sign-in & offline screens** — redesigned both `#pin-screen` and `#offline-screen` with frameless Vault Aperture rings, a responsive mobile crown layout (with soft-keyboard collapse), show/hide PIN toggle, automatic Caps Lock hint, and a corner light/dark theme switcher.

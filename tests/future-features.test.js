@@ -843,3 +843,49 @@ test('spawnRead honors both numeric and object timeout arguments', async () => {
   assert.equal(b, 'ok2');
 });
 
+test('compression middleware completes proxied static responses larger than 64KB under br and gzip', async t => {
+  const zlib = require('zlib');
+  const { app } = require('../server');
+  const srv = http.createServer(app);
+  await new Promise(resolve => srv.listen(0, '127.0.0.1', resolve));
+  t.after(() => srv.close());
+  const port = srv.address().port;
+
+  for (const enc of ['br', 'gzip']) {
+    for (const rel of ['/js/actions.js', '/js/tabs.js', '/css/styles.css']) {
+      const { status, encoding, decoded } = await new Promise((resolve, reject) => {
+        const req = http.get({
+          hostname: '127.0.0.1',
+          port,
+          path: rel + '?v=2.5.0',
+          headers: { 'Accept-Encoding': enc, 'X-Forwarded-For': '203.0.113.5' },
+          timeout: 3000,
+        }, res => {
+          const chunks = [];
+          res.on('data', c => chunks.push(c));
+          res.on('end', () => {
+            try {
+              const raw = Buffer.concat(chunks);
+              const dec = res.headers['content-encoding'] === 'br'
+                ? zlib.brotliDecompressSync(raw)
+                : res.headers['content-encoding'] === 'gzip'
+                  ? zlib.gunzipSync(raw)
+                  : raw;
+              resolve({ status: res.statusCode, encoding: res.headers['content-encoding'], decoded: dec });
+            } catch (err) {
+              reject(err);
+            }
+          });
+        });
+        req.on('timeout', () => { req.destroy(); reject(new Error(`Timeout on ${enc} ${rel}`)); });
+        req.on('error', reject);
+      });
+      assert.equal(status, 200);
+      assert.equal(encoding, enc);
+      const expected = fs.readFileSync(path.join(__dirname, '..', 'public', rel.slice(1)));
+      assert.equal(decoded.equals(expected), true, `Decompressed body mismatch for ${enc} ${rel}`);
+    }
+  }
+});
+
+

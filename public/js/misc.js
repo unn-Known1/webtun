@@ -2227,9 +2227,15 @@ function renderUpdateModal(info) {
   const metaEl = document.getElementById('update-modal-meta');
   const hintEl = document.getElementById('update-modal-hint');
 
+  const isDesktop = !!(window.electronAPI && typeof window.electronAPI.checkForUpdates === 'function');
+  const cmdsSec = document.querySelector('#update-overlay .update-cmds-section');
+  if (cmdsSec) cmdsSec.style.display = isDesktop ? 'none' : '';
+  if (npmLink) npmLink.style.display = isDesktop ? 'none' : '';
+
   if (titleEl) titleEl.textContent = has ? 'Update Available' : 'WebTun Version';
   if (subEl) {
-    if (has) subEl.textContent = `A newer version of WebTun is published on npm.`;
+    if (isDesktop) subEl.textContent = has ? 'A newer WebTun Desktop release is available on GitHub.' : 'WebTun Desktop auto-updates via GitHub Releases.';
+    else if (has) subEl.textContent = `A newer version of WebTun is published on npm.`;
     else if (info && info.error) subEl.textContent = `Could not reach npm registry (${info.error}).`;
     else if (info && info.checkedAt) subEl.textContent = `You are running the latest published npm release.`;
     else subEl.textContent = `Checking npm registry…`;
@@ -2241,9 +2247,13 @@ function renderUpdateModal(info) {
   if (npmLink && info && info.releaseUrl) npmLink.href = info.releaseUrl;
   if (relLink && info && info.releasesUrl) relLink.href = info.releasesUrl;
   if (hintEl) {
-    hintEl.textContent = has
-      ? 'Run either command on the host machine, then restart WebTun to apply the new version.'
-      : 'Run either command anytime on the host machine to keep your npm installation updated.';
+    if (isDesktop) {
+      hintEl.textContent = 'WebTun Desktop downloads updates automatically in the background and installs on quit, or grab the latest installer from Releases.';
+    } else {
+      hintEl.textContent = has
+        ? 'Run either command on the host machine, then restart WebTun to apply the new version.'
+        : 'Run either command anytime on the host machine to keep your npm installation updated.';
+    }
   }
   if (metaEl) {
     if (info && info.error) metaEl.textContent = `Last attempt failed: ${info.error}`;

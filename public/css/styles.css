@@ -7558,16 +7558,10 @@ body.role-viewer #editor-save-btn {
 .sec-subnav .btn[aria-current="true"] { color: var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
 @media (max-width: 768px) {
   .sec-subnav {
-    flex-wrap: nowrap;
-    overflow-x: auto;
+    flex-wrap: wrap;
     gap: 5px;
     margin: 4px 0 8px;
-    padding-bottom: 2px;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-    overscroll-behavior-x: contain;
   }
-  .sec-subnav::-webkit-scrollbar { display: none; }
   .sec-subnav .btn {
     min-height: 30px !important;
     height: 30px;

@@ -104,3 +104,70 @@ test('a tunnel exiting while URL verification is pending cannot become a live en
   assert.equal(files.has('/test-only/.tunnels.json'), false);
   service.dispose();
 });
+
+test('startNamedTunnel installs cloudflared on demand when missing and aborts if disposed mid-download', async () => {
+  const routes = new Map();
+  const app = Object.fromEntries(['get', 'post', 'delete'].map(method => [method, (url, ...handlers) => routes.set(method + url, handlers.at(-1))]));
+  let installed = false, ensureCalls = 0, spawnCalls = 0;
+  let releaseDownload = null;
+  const { createTunnelService } = load('lib/server/tunnels.js', {
+    fs: { writeFileSync() {}, chmodSync() {}, renameSync() {} },
+    child_process: {
+      spawn: () => {
+        spawnCalls++;
+        const proc = new EventEmitter();
+        proc.pid = 424242;
+        proc.stdout = new EventEmitter();
+        proc.stderr = new EventEmitter();
+        proc.stdout.resume = proc.stderr.resume = proc.unref = proc.kill = () => {};
+        setImmediate(() => proc.stderr.emit('data', Buffer.from('Registered tunnel connection')));
+        return proc;
+      },
+    },
+    '../cloudflared': {
+      findCloudflared: () => (installed ? '/tmp/fake-cloudflared' : null),
+      ensureCloudflared: async () => {
+        ensureCalls++;
+        if (releaseDownload) await new Promise(r => { releaseDownload = r; });
+        installed = true;
+        return '/tmp/fake-cloudflared';
+      },
+    },
+    './process': { isValidPID: () => false, killPid() {} },
+    './errors': { sendErr: (res, error) => res.status(500).json({ error: error.message }) },
+  }, { setInterval: () => ({ unref() {} }), clearInterval() {} });
+
+  const service = createTunnelService({ app, checkPin() {}, dataDir: '/test-only', allowFullFs: false, licenseStatus: () => ({ enforce: false }) });
+  const res = await service.startNamedTunnel({ token: 'a'.repeat(40), label: 'Boot Tunnel' });
+  assert.equal(ensureCalls, 1);
+  assert.equal(spawnCalls, 1);
+  assert.equal(res.entry.mode, 'named');
+  service.dispose();
+
+  // Second instance: disposed mid-download must reject without spawning
+  installed = false; ensureCalls = 0; spawnCalls = 0; releaseDownload = () => {};
+  const { createTunnelService: create2 } = load('lib/server/tunnels.js', {
+    fs: { writeFileSync() {}, chmodSync() {}, renameSync() {} },
+    child_process: { spawn: () => { spawnCalls++; throw Error('should not spawn after dispose'); } },
+    '../cloudflared': {
+      findCloudflared: () => (installed ? '/tmp/fake-cloudflared' : null),
+      ensureCloudflared: async () => {
+        ensureCalls++;
+        await new Promise(r => { releaseDownload = r; });
+        installed = true;
+        return '/tmp/fake-cloudflared';
+      },
+    },
+    './process': { isValidPID: () => false, killPid() {} },
+    './errors': { sendErr: (res, error) => res.status(500).json({ error: error.message }) },
+  }, { setInterval: () => ({ unref() {} }), clearInterval() {} });
+  const svc2 = create2({ app, checkPin() {}, dataDir: '/test-only', allowFullFs: false, licenseStatus: () => ({ enforce: false }) });
+  const pending = svc2.startNamedTunnel({ token: 'a'.repeat(40), label: 'Boot Tunnel' });
+  await new Promise(r => setImmediate(r));
+  svc2.dispose();
+  releaseDownload();
+  await assert.rejects(pending, /disposed/i);
+  assert.equal(ensureCalls, 1);
+  assert.equal(spawnCalls, 0);
+});
+

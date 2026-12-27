@@ -674,24 +674,28 @@ async function refreshLicense() {
   const plan = r.plan || 'free';
   window.licensePlan = plan;
   window.licenseEnforce = !!r.enforce;
+  window.licenseMachineId = r.machineId || '';
+  const midEl = document.getElementById('lic-machine-id');
+  if (midEl) midEl.value = r.machineId || '';
   try { if (typeof updateThemeOptions === 'function') updateThemeOptions(); } catch {}
   const exp = r.expiry ? new Date(r.expiry).toLocaleDateString() : '';
   statusEl.style.color = '';
   planEl.textContent = plan === 'free' ? '— Free' : '— ' + plan.charAt(0).toUpperCase() + plan.slice(1);
+  const boundNote = r.boundToMachine ? ' · bound to this machine' : '';
   if (!r.enforce) {
     statusEl.textContent = plan === 'free'
       ? 'Free plan — community use.'
-      : 'Active (' + plan + (exp ? ', renews ' + exp : '') + ').';
+      : 'Active (' + plan + (exp ? ', renews ' + exp : '') + boundNote + ').';
   } else if (plan === 'free') {
     statusEl.textContent = r.expired
       ? 'Expired — Free limits apply (2 tunnels, 3 devices, 3 terminals). Renew to lift them.'
       : 'Free plan — 2 tunnels, 3 devices, 200 history, 3 terminals. Pro allows unlimited tunnels, 5 devices, 1,000 history and unlimited terminals.';
   } else if (r.grace) {
-    statusEl.textContent = 'Active (' + plan + ') — grace until ' + new Date(r.expiry + 7 * 86400000).toLocaleDateString() + '. Renew soon.';
+    statusEl.textContent = 'Active (' + plan + boundNote + ') — grace until ' + new Date(r.expiry + 7 * 86400000).toLocaleDateString() + '. Renew soon.';
     try { statusEl.style.color = 'var(--amber, #e5a50a)'; } catch {}
   } else {
     try { statusEl.style.color = ''; } catch {}
-    statusEl.textContent = 'Active (' + plan + (exp ? ', renews ' + exp : '') + ').';
+    statusEl.textContent = 'Active (' + plan + (exp ? ', renews ' + exp : '') + boundNote + ').';
   }
   updateLicenseGraceBanner(r);
   refreshRenewals();
@@ -756,6 +760,11 @@ async function removeLicenseKey() {
   const r = await api('/api/license', { method: 'DELETE' });
   if (r && !r.error) { toast('License removed — Free plan', 'info'); refreshLicense(); }
   else toast((r && r.error) || 'Failed to remove license', 'error');
+}
+async function copyLicenseMachineId() {
+  const mid = (document.getElementById('lic-machine-id')?.value || window.licenseMachineId || '').trim();
+  if (!mid) { toast('Machine ID not loaded yet', 'warning'); return; }
+  await copyText(mid, { message: 'Machine ID copied: ' + mid });
 }
 async function startCheckout(plan) {
   plan = plan || document.getElementById('billing-plan').value;
@@ -835,6 +844,7 @@ async function requestLicenseEmail() {
     ? (annual ? '$182/seat/year' : '$19/seat/month')
     : (annual ? '$115/year' : '$3/month');
   const serverUrl = (typeof location !== 'undefined' && location.origin) ? location.origin : '';
+  const machineId = (document.getElementById('lic-machine-id')?.value || window.licenseMachineId || '').trim();
   const dateStr = new Date().toISOString().slice(0, 10);
   const subject = 'WebTun license request — ' + planLabel + ' (' + termLabel + ')';
   const body =
@@ -844,6 +854,7 @@ async function requestLicenseEmail() {
     '• Term: ' + termLabel + '\n' +
     '• Seats: ' + seats + '\n' +
     '• Indicative price: ' + priceHint + '\n' +
+    (machineId ? '• Machine ID: ' + machineId + '\n' : '') +
     '• Server URL: ' + serverUrl + '\n' +
     '• Requested on: ' + dateStr + '\n\n' +
     'Please reply with the license key and payment instructions (accepted payment methods, invoice).\n\n' +
@@ -1384,6 +1395,7 @@ uiActions.register("click", {
   "change-pin": function (event) { return changePin(); },
   "security-anchor": function (event) { return securityAnchorGo(this); },
   "refresh-license": function (event) { return refreshLicense(); },
+  "copy-license-machine-id": function () { return copyLicenseMachineId(); },
   "save-license-key": function (event) { return saveLicenseKey(); },
   "remove-license-key": function (event) { return removeLicenseKey(); },
   "dismiss-lic-grace-banner": function () { return dismissLicenseGraceBanner(); },

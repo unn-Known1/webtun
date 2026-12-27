@@ -177,13 +177,29 @@ test('Launchpad checklist, sparkline range toggle, license matrix, grace banner,
   await page.locator('#launchpad .lp-spark-range[data-range="1h"]').click();
   await expect(page.locator('#launchpad .lp-spark-range[data-range="1h"]')).toHaveAttribute('aria-pressed', 'true');
 
-  // 3-tier license comparison matrix & proactive grace banner
+  // 3-tier license comparison matrix & proactive grace banner & Machine ID
   await page.evaluate(() => {
     updateLicenseGraceBanner({ enforce: true, plan: 'pro', grace: true, expiry: Date.now() });
   });
   await expect(page.locator('#lic-grace-banner')).toBeVisible();
   await expect(page.locator('.lic-matrix')).toContainText('Unlimited');
   await expect(page.locator('.lic-matrix')).toContainText('RBAC, audit & fleet batch');
+  await page.evaluate(() => {
+    if (typeof openSettings === 'function') openSettings();
+    const sec = document.querySelector('#settings-panel .settings-section[data-sec="security"]');
+    if (sec && typeof sec._secSetOpen === 'function') sec._secSetOpen(true);
+  });
+  await expect(page.locator('#lic-machine-id')).toHaveValue(/^wtm_/);
+  expect(await page.evaluate(() => {
+    const panel = document.getElementById('settings-panel').getBoundingClientRect();
+    return ['lic-machine-id', 'lic-copy-machine-btn'].every(id => {
+      const r = document.getElementById(id).getBoundingClientRect();
+      return r.width > 0 && r.left >= panel.left && r.right <= panel.right;
+    });
+  })).toBe(true);
+  await page.locator('#lic-copy-machine-btn').click();
+  await expect(page.locator('#toast-container .toast-text').last()).toContainText('Machine ID copied');
+  await page.getByRole('button', { name: 'Close settings', exact: true }).click();
 
   // Service logs structured filtering controls
   await page.evaluate(() => {
