@@ -346,13 +346,20 @@ function scrollActiveTabIntoView() {
     tab?.el?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   } catch {}
   setTimeout(() => {
-    updateTabOverflow();
-    // Appearing overflow arrows reduce the scroller's width after the first
-    // reveal. Re-check the current tab against that final layout, not a tab
-    // captured before a rapid switch or restore.
-    const current = getTabById(activeTabId);
-    current?.el?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
-    updateTabOverflow();
+    try {
+      const scroll = document.getElementById('tab-scroll');
+      if (!scroll) { updateTabOverflow(); return; }
+      // Appearing/disappearing overflow arrows change #tab-scroll's width. On
+      // mobile, @container sizing scales every .tab from that width, shifting
+      // the active tab's offset after the first reveal — re-reveal until stable.
+      for (let i = 0; i < 3; i++) {
+        const prevW = scroll.clientWidth;
+        const current = getTabById(activeTabId);
+        current?.el?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+        updateTabOverflow();
+        if (scroll.clientWidth === prevW) break;
+      }
+    } catch {}
   }, 60);
 }
 

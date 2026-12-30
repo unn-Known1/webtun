@@ -43,11 +43,16 @@ const coreMajor = coreVer ? String(coreVer).replace(/^[^\d]*/, '').split('.')[0]
 if (!coreMajor) {
   fail('mobile/package.json missing @capacitor/core');
 } else {
+  // Packages whose major version trails @capacitor/core (e.g. keep-awake@5.x targets Capacitor 6).
+  const expectedMajorOverride = coreMajor === '6'
+    ? { '@capacitor-community/keep-awake': '5' }
+    : {};
   for (const [dep, ver] of Object.entries(mobilePkg.dependencies || {})) {
     if (dep.startsWith('@capacitor/') || dep.startsWith('@aparajita/') || dep.startsWith('@capacitor-community/') || dep.startsWith('@capacitor-mlkit/')) {
       const maj = String(ver).replace(/^[^\d]*/, '').split('.')[0];
-      if (maj !== coreMajor) {
-        fail(`Plugin version mismatch: ${dep}@${ver} does not match @capacitor/core major ${coreMajor}`);
+      const expectedMaj = expectedMajorOverride[dep] || coreMajor;
+      if (maj !== expectedMaj) {
+        fail(`Plugin version mismatch: ${dep}@${ver} does not match expected major ${expectedMaj} for @capacitor/core ${coreMajor}`);
       }
     }
   }
