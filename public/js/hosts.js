@@ -65,6 +65,8 @@ async function _probeOneHost(host) {
     let res;
     if (window.electronAPI && typeof window.electronAPI.probeHost === 'function') {
       res = await window.electronAPI.probeHost(host.url);
+    } else if (window.webtunMobile && typeof window.webtunMobile.probeHost === 'function') {
+      res = await window.webtunMobile.probeHost(host.url);
     } else {
       res = await api('/api/hosts/ping', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: host.url }) });
     }
@@ -103,6 +105,20 @@ function _openHostTarget(url, newWin) {
   if (!url || !/^https?:\/\//i.test(url)) {
     toast('Invalid server URL', 'error');
     return;
+  }
+  if (window.webtunMobile) {
+    if (newWin && typeof window.webtunMobile.openExternal === 'function') {
+      window.webtunMobile.openExternal(url);
+      return;
+    }
+    if (typeof window.webtunMobile.switchHost === 'function') {
+      window.webtunMobile.switchHost(url);
+      return;
+    }
+    if (typeof window.webtunMobile.openHostLauncher === 'function') {
+      window.webtunMobile.openHostLauncher();
+      return;
+    }
   }
   if (window.electronAPI) {
     if (newWin && typeof window.electronAPI.openHostWindow === 'function') {
@@ -417,5 +433,11 @@ uiActions.register('click', {
   'host-probe-all': function () { return probeAllHosts(); },
   'host-switch': function () { return _openHostTarget(this.dataset.url, false); },
   'host-open-window': function () { return _openHostTarget(this.dataset.url, true); },
+  'open-host-launcher': function () {
+    if (window.webtunMobile && typeof window.webtunMobile.openHostLauncher === 'function') {
+      return window.webtunMobile.openHostLauncher();
+    }
+    return openHostsModal();
+  },
   'close-hosts-overlay': function () { return closeOverlay('hosts-overlay'); },
 });

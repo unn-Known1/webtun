@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' http: https:; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <title>WebTun — Host Launcher</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Biometric App Lock Overlay -->
+  <div id="lock-screen" class="lock-screen hidden" role="dialog" aria-modal="true" aria-labelledby="lock-title">
+    <div class="lock-card">
+      <div class="brand-tile brand-tile-lg" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2" y="4" width="20" height="16" rx="2"></rect>
+          <line x1="6" y1="8" x2="10" y2="8"></line>
+          <line x1="6" y1="12" x2="10" y2="12"></line>
+          <line x1="12" y1="8" x2="18" y2="8"></line>
+          <line x1="12" y1="12" x2="18" y2="12"></line>
+        </svg>
+      </div>
+      <h1 id="lock-title">WebTun is locked</h1>
+      <p class="muted">Verify your identity to access your saved servers.</p>
+      <button id="unlock-btn" class="btn btn-primary btn-full" type="button">Unlock</button>
+      <p id="lock-error" class="error-text hidden" role="alert"></p>
+    </div>
+  </div>
+
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-tile" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="4" width="20" height="16" rx="2"></rect>
+            <line x1="6" y1="8" x2="10" y2="8"></line>
+            <line x1="6" y1="12" x2="10" y2="12"></line>
+            <line x1="12" y1="8" x2="18" y2="8"></line>
+            <line x1="12" y1="12" x2="18" y2="12"></line>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">WebTun</div>
+          <div class="brand-sub" id="app-version">Mobile Host Launcher</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="probe-all-btn" class="icon-btn" type="button" title="Refresh server status" aria-label="Refresh server status">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36"></path>
+            <polyline points="21 3 21 9 15 9"></polyline>
+          </svg>
+        </button>
+        <button id="theme-toggle-btn" class="icon-btn" type="button" title="Switch theme" aria-label="Switch theme">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path>
+          </svg>
+        </button>
+        <button id="settings-btn" class="icon-btn" type="button" title="Launcher settings" aria-label="Launcher settings">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="content">
+      <div id="offline-banner" class="banner banner-warn hidden" role="status">
+        <span id="offline-banner-text">Connection interrupted. Check your network or select another server.</span>
+        <button id="offline-retry-btn" class="btn btn-sm" type="button">Retry</button>
+      </div>
+
+      <section class="toolbar" aria-label="Server actions">
+        <button id="add-host-btn" class="btn btn-primary" type="button">+ Add Server</button>
+        <button id="scan-qr-btn" class="btn btn-secondary" type="button">Scan QR</button>
+      </section>
+
+      <div id="search-wrap" class="search-wrap hidden">
+        <input id="search-input" class="input" type="search" placeholder="Filter servers by name, group, or URL" autocomplete="off">
+      </div>
+
+      <section id="host-list" class="host-list" aria-label="Saved servers"></section>
+
+      <section id="empty-state" class="empty-state hidden">
+        <h2>No servers saved yet</h2>
+        <p class="muted">Connect to any WebTun server over HTTPS (Cloudflare Tunnel, Tailscale MagicDNS, or reverse proxy). You can also scan the pairing QR from <strong>Settings &rarr; System &rarr; Mobile app</strong>.</p>
+        <div class="empty-actions">
+          <button id="empty-add-btn" class="btn btn-primary" type="button">Add your first server</button>
+          <button id="empty-qr-btn" class="btn btn-secondary" type="button">Scan pairing QR</button>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span class="muted small">Credentials stay isolated inside each server origin.</span>
+    </footer>
+  </div>
+
+  <!-- Add / Edit Server Modal -->
+  <div id="host-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="host-modal-title">
+    <div class="modal">
+      <div class="modal-head">
+        <h2 id="host-modal-title">Add Server</h2>
+        <button id="host-modal-close" class="icon-btn" type="button" aria-label="Close dialog">&times;</button>
+      </div>
+      <form id="host-form" novalidate>
+        <input type="hidden" id="host-id">
+        <label class="field">
+          <span>Server label</span>
+          <input id="host-name" class="input" type="text" maxlength="64" placeholder="Home Server" required>
+        </label>
+        <label class="field">
+          <span>Server URL</span>
+          <input id="host-url" class="input mono" type="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://box.example.com" required>
+        </label>
+        <label class="field">
+          <span>Group (optional)</span>
+          <input id="host-group" class="input" type="text" maxlength="32" placeholder="Homelab">
+        </label>
+        <div class="field">
+          <span>Color tag</span>
+          <div id="color-picker" class="color-picker" role="radiogroup" aria-label="Color tag"></div>
+        </div>
+        <label class="checkbox-row">
+          <input id="host-allow-http" type="checkbox">
+          <span>Allow plain HTTP for this local host (not recommended outside VPN/LAN)</span>
+        </label>
+        <p id="host-form-error" class="error-text hidden" role="alert"></p>
+        <div class="modal-actions">
+          <button id="host-delete-btn" class="btn btn-danger hidden" type="button">Delete</button>
+          <span class="spacer"></span>
+          <button id="host-cancel-btn" class="btn btn-secondary" type="button">Cancel</button>
+          <button class="btn btn-primary" type="submit">Save Server</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Origin Confirmation Modal (QR / Deep Link) -->
+  <div id="confirm-origin-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-origin-title">
+    <div class="modal">
+      <div class="modal-head">
+        <h2 id="confirm-origin-title">Confirm Server Origin</h2>
+        <button id="confirm-origin-close" class="icon-btn" type="button" aria-label="Close dialog">&times;</button>
+      </div>
+      <p class="muted">Verify that you trust this WebTun server before saving or connecting. No PIN or token is embedded in pairing links.</p>
+      <div class="origin-box">
+        <div class="small muted">Server name</div>
+        <div id="confirm-origin-name" class="origin-name"></div>
+        <div class="small muted origin-label-gap">Origin</div>
+        <div id="confirm-origin-url" class="origin-url mono"></div>
+      </div>
+      <p id="confirm-origin-warning" class="banner banner-warn hidden"></p>
+      <div class="modal-actions">
+        <button id="confirm-origin-cancel" class="btn btn-secondary" type="button">Cancel</button>
+        <button id="confirm-origin-save" class="btn btn-secondary" type="button">Save only</button>
+        <button id="confirm-origin-open" class="btn btn-primary" type="button">Save &amp; Connect</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Launcher Settings Modal -->
+  <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
+    <div class="modal">
+      <div class="modal-head">
+        <h2 id="settings-modal-title">Launcher Settings</h2>
+        <button id="settings-modal-close" class="icon-btn" type="button" aria-label="Close dialog">&times;</button>
+      </div>
+      <div class="settings-list">
+        <label class="field">
+          <span>Biometric app lock</span>
+          <select id="biometric-grace" class="input">
+            <option value="off">Off</option>
+            <option value="0">Immediate on resume</option>
+            <option value="60">After 1 minute in background</option>
+            <option value="300">After 5 minutes in background</option>
+          </select>
+        </label>
+        <label class="checkbox-row">
+          <input id="auto-connect-last" type="checkbox">
+          <span>Auto-open last connected server on launch</span>
+        </label>
+        <div class="settings-divider"></div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">Clear WebView cache</div>
+            <div class="small muted">Fixes stale assets without deleting saved servers.</div>
+          </div>
+          <button id="clear-cache-btn" class="btn btn-secondary btn-sm" type="button">Clear</button>
+        </div>
+        <p id="settings-status" class="small muted hidden" role="status"></p>
+      </div>
+      <div class="modal-actions">
+        <button id="settings-done-btn" class="btn btn-primary" type="button">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="launcher.js"></script>
+</body>
+</html>

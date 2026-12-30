@@ -1160,6 +1160,11 @@ function startFileWatcher() {
     clearInterval(fileWatchTimer);
     fileWatchTimer = null;
   }, { passive: true });
+  window.addEventListener('pageshow', (e) => {
+    if (e && e.persisted && !fileWatchTimer) {
+      fileWatchTimer = setInterval(watch, 10000);
+    }
+  }, { passive: true });
   fileWatchTimer = setInterval(watch, 10000);
 }
 
@@ -2408,6 +2413,51 @@ async function deleteFile(file) {
 async function downloadFile(filePath) {
   const name0 = filePath.split(/[\\/]/).pop() || 'download';
   const job = txCreate('download', 'Download ' + name0, {});
+  // Native mobile shell: stream straight to disk with x-pin-token header (never
+  // base64 or ?token= URL). downloadUrl() resolves ONLY on completion/failure
+  // so downloadSelected() never deletes temp batch zips mid-transfer.
+  if (window.webtunMobile && typeof window.webtunMobile.downloadUrl === 'function') {
+    const jobId = String(job.id || ('dl-' + Date.now()));
+    job.abort = () => {
+      try {
+        if (typeof window.webtunMobile.cancelDownload === 'function') {
+          window.webtunMobile.cancelDownload(jobId);
+        }
+      } catch {}
+    };
+    const onNativeProg = (ev) => {
+      const d = ev && ev.detail;
+      if (!d || d.jobId !== jobId) return;
+      if (Number(d.total) > 0) job.total = Number(d.total);
+      if (Number(d.loaded) >= 0) txTick(job, Number(d.loaded));
+    };
+    window.addEventListener('webtun-mobile-download-progress', onNativeProg);
+    try {
+      const absUrl = `${location.origin}/api/files/download?path=${encodeURIComponent(filePath)}`;
+      const headers = authToken ? { 'x-pin-token': authToken } : {};
+      const res = await window.webtunMobile.downloadUrl(absUrl, name0, '', headers, { jobId });
+      job.abort = null;
+      if (res && res.cancelled) {
+        txFinish(job, 'cancelled');
+        toast('Download stopped', 'warning');
+      } else if (res && res.ok !== false) {
+        txFinish(job, 'done', res.bytes ? formatSize(res.bytes) : '');
+        toast('Downloaded ' + name0, 'success');
+      } else {
+        const msg = (res && res.error) || 'Download failed';
+        txFinish(job, 'error', msg);
+        toast(msg, 'error');
+      }
+    } catch (e) {
+      job.abort = null;
+      const msg = (e && e.message) || 'Download failed';
+      txFinish(job, 'error', msg);
+      toast(msg, 'error');
+    } finally {
+      window.removeEventListener('webtun-mobile-download-progress', onNativeProg);
+    }
+    return;
+  }
   const ctrl = new AbortController();
   job.abort = () => { try { ctrl.abort(); } catch {} };
   try {

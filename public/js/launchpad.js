@@ -1304,7 +1304,7 @@ async function renderLpChecklist() {
   }
 
   const isStandalone = !!(window.matchMedia && (window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone));
-  const isInstalled = isStandalone || !!window.electronAPI;
+  const isInstalled = isStandalone || !!window.electronAPI || !!window.webtunMobile;
   const canInstall = typeof deferredPrompt !== 'undefined' && !!deferredPrompt;
   const workspaceReady = !!(typeof currentPath === 'string' && currentPath.trim());
 

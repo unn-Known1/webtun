@@ -714,6 +714,22 @@ async function copySshOnceKey() {
 function downloadSshOnceKey() {
   const ta = document.getElementById('ssh-once-key');
   if (!ta || !ta.value) { toast('No key to download', 'warning'); return; }
+  if (window.webtunMobile && typeof window.webtunMobile.saveFile === 'function') {
+    const bytes = new TextEncoder().encode(ta.value);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    window.webtunMobile.saveFile('webtun-key', btoa(bin), 'application/octet-stream', { sensitive: true })
+      .then((res) => {
+        if (res && res.cancelled) {
+          toast('Key download cancelled', 'warning');
+          return;
+        }
+        toast('Key saved — set permissions (chmod 600) before use', 'info');
+        _sshOnceSaved = true;
+      })
+      .catch(() => toast('Download failed — copy the key instead', 'error'));
+    return;
+  }
   try {
     const blob = new Blob([ta.value], { type: 'application/octet-stream' });
     const a = document.createElement('a');

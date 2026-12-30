@@ -1,0 +1,30 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 54;
+	objects = {
+		/* Minimal committed build settings synced by mobile/scripts/sync-version.js.
+		   Run `npx cap sync ios` in CI or locally to refresh Pods/workspace linkage. */
+		WEBTUN_RELEASE = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 2050100;
+				MARKETING_VERSION = 2.5.1;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.unnknown1.webtun;
+			};
+			name = Release;
+		};
+		WEBTUN_DEBUG = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2050100;
+				MARKETING_VERSION = 2.5.1;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.unnknown1.webtun;
+			};
+			name = Debug;
+		};
+	};
+}

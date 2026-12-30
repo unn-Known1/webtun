@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="host_launcher"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_launcher_short"
+        android:shortcutLongLabel="@string/shortcut_launcher_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="io.github.unnknown1.webtun"
+            android:targetClass="io.github.unnknown1.webtun.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="new_terminal"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_new_term_short"
+        android:shortcutLongLabel="@string/shortcut_new_term_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="io.github.unnknown1.webtun"
+            android:targetClass="io.github.unnknown1.webtun.MainActivity"
+            android:data="webtun://connect?shortcut=newTerm" />
+    </shortcut>
+</shortcuts>

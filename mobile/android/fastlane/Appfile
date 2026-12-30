@@ -1,0 +1,2 @@
+package_name("io.github.unnknown1.webtun")
+json_key_file(ENV["GOOGLE_PLAY_SERVICE_ACCOUNT_JSON"])

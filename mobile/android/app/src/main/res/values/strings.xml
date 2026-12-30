@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">WebTun</string>
+    <string name="title_activity_main">WebTun</string>
+    <string name="package_name">io.github.unnknown1.webtun</string>
+    <string name="custom_url_scheme">webtun</string>
+    <string name="shortcut_launcher_short">Hosts</string>
+    <string name="shortcut_launcher_long">Open Host Launcher</string>
+    <string name="shortcut_new_term_short">Terminal</string>
+    <string name="shortcut_new_term_long">New Terminal Session</string>
+</resources>

@@ -1,4 +1,4 @@
-const CACHE = 'webtun-v92';
+const CACHE = 'webtun-v93';
 const PRECACHE = [
   '/',
   '/index.html',
@@ -13,6 +13,7 @@ const PRECACHE = [
   // the CodeMirror 6 editor must work offline and behind a CDN-blocked tunnel.
   '/vendor/marked.min.js',
   '/vendor/purify.min.js',
+  '/vendor/qr-svg.js',
   '/vendor/cm6.bundle.js',
   '/js/editor-buffers.js',
   '/js/editor-adapter.js',

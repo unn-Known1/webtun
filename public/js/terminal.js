@@ -1189,7 +1189,7 @@ function initTerminal(tab) {
       const cellInfo = getTermCellFromTouch(tab, touch.clientX, touch.clientY);
       if (cellInfo && selectWordAtCell(tab, cellInfo)) {
         showTermSelectionBar(touch.clientX, touch.clientY);
-        try { navigator.vibrate?.(20); } catch {}
+        triggerHaptic('medium');
       }
       return;
     }
@@ -1205,7 +1205,7 @@ function initTerminal(tab) {
           _selAnchor = { col: cellInfo.col, bufRow: cellInfo.bufRow };
           selectWordAtCell(tab, cellInfo);
           showTermSelectionBar(_tapPos.x, _tapPos.y);
-          try { navigator.vibrate?.(25); } catch {}
+          triggerHaptic('medium');
         }
       }
     }, 380);
@@ -1578,6 +1578,11 @@ let _keyboardDismissedAt = 0;
 
 function triggerHaptic(type = 'light') {
   try {
+    if (window.webtunMobile && typeof window.webtunMobile.haptic === 'function') {
+      const kind = (type === 'light' || type === 'medium' || type === 'heavy' || type === 'warning') ? type : 'light';
+      window.webtunMobile.haptic(kind);
+      return;
+    }
     if (!('vibrate' in navigator)) return;
     if (type === 'light') navigator.vibrate(10);
     else if (type === 'medium') navigator.vibrate(25);
@@ -2410,11 +2415,21 @@ function exportTermScrollback(targetTab) {
   if (!text.trim()) { toast('Terminal scrollback is empty', 'info'); return; }
   const safeTitle = String(tab.title || 'terminal').replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-|-$/g, '') || 'terminal';
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const fileName = `${safeTitle}-${stamp}.log`;
+  if (window.webtunMobile && typeof window.webtunMobile.saveFile === 'function') {
+    const bytes = new TextEncoder().encode(text);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    window.webtunMobile.saveFile(fileName, btoa(bin), 'text/plain;charset=utf-8')
+      .then(() => toast('Terminal scrollback exported', 'success'))
+      .catch(() => toast('Export failed', 'error'));
+    return;
+  }
   const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `${safeTitle}-${stamp}.log`;
+  a.download = fileName;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);

@@ -165,7 +165,18 @@
         post('dirty-file', { path: panelState.path, dirty: false });
       }
       bc?.close();
+      bc = null;
     } catch {}
+  });
+  window.addEventListener('pageshow', (e) => {
+    if (e && e.persisted && !bc && typeof BroadcastChannel === 'function') {
+      try {
+        bc = new BroadcastChannel(CHANNEL_NAME);
+        bc.addEventListener('message', handleMessage);
+      } catch {
+        bc = null;
+      }
+    }
   });
 
   window.wtSync = {

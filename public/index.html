@@ -1277,7 +1277,7 @@
               </tbody>
             </table>
           </div>
-          <details class="billing-controls">
+          <details class="billing-controls" id="billing-purchase-details">
             <summary>Purchase or renew a license</summary>
             <div class="setting-row">
               <label for="billing-plan">Plan</label>
@@ -1564,9 +1564,18 @@
             <label for="lock-app-btn">Session</label>
             <button type="button" class="btn btn-ghost btn-compact" id="lock-app-btn" data-action="lock-app" title="Lock workspace and return to sign-in screen">Lock</button>
           </div>
-          <div class="setting-row" data-keywords="exit quit close app shutdown stop server">
+          <div class="setting-row" id="exit-app-row" data-keywords="exit quit close app shutdown stop server">
             <label for="exit-app-btn">Application</label>
             <button class="btn btn-danger btn-compact" id="exit-app-btn" data-action="exit-app" title="Stops the server and closes all sessions">Exit app</button>
+          </div>
+          <div class="setting-row" id="mobile-pair-row" data-keywords="mobile android ios qr pair phone app">
+            <label for="mobile-pair-btn">Mobile app</label>
+            <button type="button" class="btn btn-ghost btn-compact" id="mobile-pair-btn" data-action="toggle-mobile-pair-qr">Pair QR code</button>
+          </div>
+          <div id="mobile-pair-panel" class="settings-help" hidden style="margin-top:6px">
+            <div id="mobile-pair-qr" style="display:flex;justify-content:center;padding:10px;background:#fff;border-radius:8px;width:fit-content;margin:6px auto"></div>
+            <div id="mobile-pair-url" class="code-font" style="word-break:break-all;font-size:11px;text-align:center;margin-top:4px"></div>
+            <div style="text-align:center;margin-top:4px">Scan with WebTun Mobile to save this server address (no PIN or token is embedded).</div>
           </div>
         </div>
         <div class="settings-section" data-static="1">
@@ -1974,6 +1983,7 @@
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;gap:8px">
       <h2 id="hosts-modal-title" style="margin:0;font-size:16px">Servers &amp; Remote Hosts</h2>
       <div style="display:flex;gap:6px;align-items:center">
+        <button class="btn btn-ghost sm" id="host-app-launcher-btn" data-action="open-host-launcher" style="display:none">App Launcher</button>
         <button class="btn btn-ghost sm" data-action="host-probe-all">Check Health</button>
         <button class="icon-btn" data-action="close-hosts-overlay" aria-label="Close Servers">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
@@ -2526,6 +2536,7 @@
   <button class="btn btn-primary btn-medium" data-action="install-pwa">Install</button>
 </div>
 
+<script defer src="/vendor/qr-svg.js?v=2.5.1"></script>
 <script defer src="/commands.js"></script>
 <script defer src="js/actions.js?v=2.5.1"></script>
 <script defer src="js/editor-buffers.js?v=2.5.1"></script>

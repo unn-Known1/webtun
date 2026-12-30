@@ -776,11 +776,21 @@ function exportCmdLibrary() {
     return;
   }
   const data = JSON.stringify(custom, null, 2);
+  const fileName = `webtun-commands-${new Date().toISOString().slice(0, 10)}.json`;
+  if (window.webtunMobile && typeof window.webtunMobile.saveFile === 'function') {
+    const bytes = new TextEncoder().encode(data);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    window.webtunMobile.saveFile(fileName, btoa(bin), 'application/json;charset=utf-8')
+      .then(() => toast(`Exported ${custom.length} custom commands`, 'success'))
+      .catch(() => toast('Export failed', 'error'));
+    return;
+  }
   const blob = new Blob([data], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `webtun-commands-${new Date().toISOString().slice(0, 10)}.json`;
+  a.download = fileName;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -985,11 +995,21 @@ function exportCmdHist() {
     return;
   }
   const lines = _cmdHistCache.map(h => h.cmd).join('\n');
+  const fileName = `webtun-history-${new Date().toISOString().slice(0, 10)}.txt`;
+  if (window.webtunMobile && typeof window.webtunMobile.saveFile === 'function') {
+    const bytes = new TextEncoder().encode(lines);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    window.webtunMobile.saveFile(fileName, btoa(bin), 'text/plain;charset=utf-8')
+      .then(() => toast(`Exported ${_cmdHistCache.length} history commands`, 'success'))
+      .catch(() => toast('Export failed', 'error'));
+    return;
+  }
   const blob = new Blob([lines], { type: 'text/plain' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `webtun-history-${new Date().toISOString().slice(0, 10)}.txt`;
+  a.download = fileName;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -2019,6 +2039,10 @@ async function killProcess(pid, cmd) {
 }
 
 async function exitApp() {
+  if (window.webtunMobile && typeof window.webtunMobile.openHostLauncher === 'function') {
+    await window.webtunMobile.openHostLauncher();
+    return;
+  }
   const ok = await confirmDialog({ title: 'Exit app?', message: 'This will stop the server and disconnect all sessions.', okText: 'Exit app', cancelText: 'Cancel', danger: true });
   if (!ok) return;
   // Electron: quit the whole app (window + server child process).
@@ -2046,16 +2070,17 @@ let installBannerDismissed = false;
 try { installBannerDismissed = safeStorage.getItem('wt-install-dismissed') === 'true'; } catch(e) { console.warn(e); }
 
 window.addEventListener('beforeinstallprompt', e => {
+  if (window.webtunMobile) return;
   e.preventDefault();
   deferredPrompt = e;
   setTimeout(() => {
-    if (!installBannerDismissed) showInstallBanner(false);
+    if (!installBannerDismissed && !window.webtunMobile) showInstallBanner(false);
   }, 3000);
 });
 
-if (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
+if (!window.webtunMobile && (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))) {
   setTimeout(() => {
-    if (!deferredPrompt && !installBannerDismissed) showInstallBanner(true);
+    if (!deferredPrompt && !installBannerDismissed && !window.webtunMobile) showInstallBanner(true);
   }, 5000);
 }
 
@@ -2174,8 +2199,9 @@ function renderUpdateBanner(info) {
   try { dismissedVer = safeStorage.getItem('wt-update-dismissed') || ''; } catch {}
   const show = !!(info && info.hasUpdate && info.latestVersion && dismissedVer !== info.latestVersion);
   if (show) {
-    if (titleEl) titleEl.textContent = `WebTun v${info.latestVersion} available`;
-    if (subEl) subEl.textContent = info.currentVersion ? `Current v${info.currentVersion} · npm package` : 'npm package';
+    const isMobileApp = !!window.webtunMobile;
+    if (titleEl) titleEl.textContent = isMobileApp ? `Server v${info.latestVersion} available` : `WebTun v${info.latestVersion} available`;
+    if (subEl) subEl.textContent = info.currentVersion ? `Current v${info.currentVersion} · ${isMobileApp ? 'server npm package' : 'npm package'}` : (isMobileApp ? 'server npm package' : 'npm package');
     banner.style.display = 'flex';
   } else {
     banner.style.display = 'none';
@@ -2228,13 +2254,19 @@ function renderUpdateModal(info) {
   const hintEl = document.getElementById('update-modal-hint');
 
   const isDesktop = !!(window.electronAPI && typeof window.electronAPI.checkForUpdates === 'function');
+  const isMobileApp = !!window.webtunMobile;
   const cmdsSec = document.querySelector('#update-overlay .update-cmds-section');
   if (cmdsSec) cmdsSec.style.display = isDesktop ? 'none' : '';
   if (npmLink) npmLink.style.display = isDesktop ? 'none' : '';
 
-  if (titleEl) titleEl.textContent = has ? 'Update Available' : 'WebTun Version';
+  if (titleEl) titleEl.textContent = has ? (isMobileApp ? 'Server Update Available' : 'Update Available') : (isMobileApp ? 'Server Version' : 'WebTun Version');
   if (subEl) {
     if (isDesktop) subEl.textContent = has ? 'A newer WebTun Desktop release is available on GitHub.' : 'WebTun Desktop auto-updates via GitHub Releases.';
+    else if (isMobileApp) {
+      subEl.textContent = has
+        ? 'A newer WebTun server release is published on npm (update the mobile app via your app store or GitHub Releases).'
+        : 'Server is up to date (mobile app updates are delivered via your app store or GitHub Releases).';
+    }
     else if (has) subEl.textContent = `A newer version of WebTun is published on npm.`;
     else if (info && info.error) subEl.textContent = `Could not reach npm registry (${info.error}).`;
     else if (info && info.checkedAt) subEl.textContent = `You are running the latest published npm release.`;
@@ -2249,6 +2281,9 @@ function renderUpdateModal(info) {
   if (hintEl) {
     if (isDesktop) {
       hintEl.textContent = 'WebTun Desktop downloads updates automatically in the background and installs on quit, or grab the latest installer from Releases.';
+    } else if (isMobileApp) {
+      const mobileVer = window.webtunMobile.appVersion ? ` (Mobile app v${window.webtunMobile.appVersion})` : '';
+      hintEl.textContent = `Run either command on the remote host machine to update the server${mobileVer}. Update the phone app separately via the App Store, Google Play, or GitHub Releases.`;
     } else {
       hintEl.textContent = has
         ? 'Run either command on the host machine, then restart WebTun to apply the new version.'

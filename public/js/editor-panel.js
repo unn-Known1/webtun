@@ -666,6 +666,12 @@ function startOpenFileWatcher() {
     if (openFileWatchTimer) { clearInterval(openFileWatchTimer); openFileWatchTimer = null; }
     stopLiveFileEvents();
   }, { passive: true });
+  window.addEventListener('pageshow', (e) => {
+    if (e && e.persisted) {
+      if (!openFileWatchTimer) openFileWatchTimer = setInterval(() => tick(false), 10000);
+      try { if (typeof startLiveFileEvents === 'function') startLiveFileEvents(); } catch {}
+    }
+  }, { passive: true });
   openFileWatchTimer = setInterval(() => tick(false), 10000);
 }
 

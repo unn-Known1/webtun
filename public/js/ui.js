@@ -1137,7 +1137,7 @@ function setupFileListTouch() {
 
     longPressTimer = setTimeout(() => {
       longPressTimer = null;
-      try { if (navigator.vibrate) navigator.vibrate(30); } catch {}
+      if (typeof triggerHaptic === 'function') triggerHaptic('medium');
       showCtxMenu({
         clientX: touch.clientX,
         clientY: touch.clientY,

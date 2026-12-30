@@ -663,8 +663,49 @@ async function stopTunnelById(id) {
   }
 }
 
+// ── Mobile store-build compliance & pairing QR ──
+function applyMobileStorePolicy() {
+  const isStore = !!(window.webtunMobile && window.webtunMobile.storeBuild === true);
+  const purchaseDetails = document.getElementById('billing-purchase-details');
+  if (purchaseDetails) purchaseDetails.hidden = isStore;
+  const matrixWrap = document.querySelector('.lic-matrix-wrap');
+  if (matrixWrap) matrixWrap.hidden = isStore;
+  const appLauncherBtn = document.getElementById('host-app-launcher-btn');
+  if (appLauncherBtn) appLauncherBtn.style.display = window.webtunMobile ? '' : 'none';
+  const exitBtn = document.getElementById('exit-app-btn');
+  if (exitBtn && window.webtunMobile) {
+    exitBtn.textContent = 'Back to Host Launcher';
+    exitBtn.title = 'Return to the mobile Host Launcher (does not stop the server)';
+    exitBtn.classList.remove('btn-danger');
+    exitBtn.classList.add('btn-ghost');
+  }
+}
+
+function toggleMobilePairQR() {
+  const panel = document.getElementById('mobile-pair-panel');
+  const qrBox = document.getElementById('mobile-pair-qr');
+  const urlBox = document.getElementById('mobile-pair-url');
+  if (!panel || !qrBox) return;
+  if (!panel.hidden) { panel.hidden = true; return; }
+  const origin = location.origin;
+  const label = (typeof serverHostname === 'string' && serverHostname) ? serverHostname : location.hostname;
+  const deepLink = `webtun://connect?url=${encodeURIComponent(origin)}&name=${encodeURIComponent(label || 'WebTun')}`;
+  if (urlBox) urlBox.textContent = deepLink;
+  try {
+    if (window.WebTunQR && typeof window.WebTunQR.toSvg === 'function') {
+      qrBox.innerHTML = window.WebTunQR.toSvg(deepLink, { size: 196, margin: 3, fg: '#1a1b26', bg: '#ffffff' });
+    } else {
+      qrBox.textContent = 'QR encoder unavailable — copy the link below.';
+    }
+  } catch {
+    qrBox.textContent = 'Could not encode URL as QR — copy the link below.';
+  }
+  panel.hidden = false;
+}
+
 // ── License (Pro / Team commercial keys) ──
 async function refreshLicense() {
+  try { applyMobileStorePolicy(); } catch {}
   const planEl = document.getElementById('lic-plan');
   const statusEl = document.getElementById('lic-status');
   if (!planEl || !statusEl) return;
@@ -698,7 +739,9 @@ async function refreshLicense() {
     statusEl.textContent = 'Active (' + plan + (exp ? ', renews ' + exp : '') + boundNote + ').';
   }
   updateLicenseGraceBanner(r);
-  refreshRenewals();
+  if (!(window.webtunMobile && window.webtunMobile.storeBuild === true)) {
+    refreshRenewals();
+  }
   try { loadRuntimePolicy(); } catch {}
   try { refreshAuditLog(); } catch {}
   try { refreshPasskeys(); } catch {}
@@ -767,6 +810,10 @@ async function copyLicenseMachineId() {
   await copyText(mid, { message: 'Machine ID copied: ' + mid });
 }
 async function startCheckout(plan) {
+  if (window.webtunMobile && window.webtunMobile.storeBuild === true) {
+    toast('Manage server licenses outside the store app', 'info');
+    return;
+  }
   plan = plan || document.getElementById('billing-plan').value;
   const annual = document.getElementById('billing-term').value === 'yearly';
   const seats = plan === 'team' ? Number(document.getElementById('billing-seats').value) : 1;
@@ -774,11 +821,13 @@ async function startCheckout(plan) {
   const button = document.getElementById('billing-checkout-btn');
   if (button && button.disabled) return;
   clearFieldError('billing-error'); if (button) setBtnBusy(button, true);
-  const checkoutWindow = window.open('about:blank', '_blank');
+  const useExternal = !!(window.webtunMobile && typeof window.webtunMobile.openExternal === 'function');
+  const checkoutWindow = useExternal ? null : window.open('about:blank', '_blank');
   if (checkoutWindow) checkoutWindow.opener = null;
   try {
     const r = await api('/api/billing/checkout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ plan, annual, seats }) });
     if (!r?.url) { checkoutWindow?.close(); showFieldError('billing-error', r?.error || 'Checkout unavailable — try again'); return; }
+    if (useExternal) { await window.webtunMobile.openExternal(r.url); return; }
     if (checkoutWindow && !checkoutWindow.closed) checkoutWindow.location.href = r.url;
     else { const link = document.getElementById('billing-checkout-link'); if (link) { link.href = r.url; link.hidden = false; } }
   } finally { if (button) setBtnBusy(button, false); }
@@ -810,6 +859,10 @@ async function claimRenewal(button) {
 }
 
 async function openBillingPortal() {
+  if (window.webtunMobile && window.webtunMobile.storeBuild === true) {
+    toast('Manage server licenses outside the store app', 'info');
+    return;
+  }
   const btn = document.getElementById('billing-portal-btn');
   if (btn && btn.disabled) return;
   clearFieldError('billing-error');
@@ -818,6 +871,10 @@ async function openBillingPortal() {
     const r = await api('/api/billing/portal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
     if (!r || !r.url) {
       showFieldError('billing-error', (r && r.error) || 'Billing portal unavailable');
+      return;
+    }
+    if (window.webtunMobile && typeof window.webtunMobile.openExternal === 'function') {
+      await window.webtunMobile.openExternal(r.url);
       return;
     }
     const win = window.open(r.url, '_blank', 'noopener,noreferrer');
@@ -831,6 +888,10 @@ async function openBillingPortal() {
 }
 
 async function requestLicenseEmail() {
+  if (window.webtunMobile && window.webtunMobile.storeBuild === true) {
+    toast('Manage server licenses outside the store app', 'info');
+    return;
+  }
   const planSel = document.getElementById('billing-plan');
   const termSel = document.getElementById('billing-term');
   const seatsInput = document.getElementById('billing-seats');
@@ -1004,6 +1065,19 @@ function exportAuditLog(format) {
   const q = (qEl?.value || '').trim();
   if (roleFilter) params.set('role', roleFilter);
   if (q) params.set('action', q);
+  if (window.webtunMobile && typeof window.webtunMobile.downloadUrl === 'function') {
+    const absUrl = `${location.origin}/api/audit/export?${params.toString()}`;
+    const mime = fmt === 'csv' ? 'text/csv;charset=utf-8' : 'application/json;charset=utf-8';
+    const headers = authToken ? { 'x-pin-token': authToken } : {};
+    window.webtunMobile.downloadUrl(absUrl, `webtun-audit.${fmt}`, mime, headers)
+      .then((res) => {
+        if (res && res.cancelled) toast('Export cancelled', 'warning');
+        else if (res && res.ok !== false) toast(`Audit log exported (${fmt.toUpperCase()})`, 'success');
+        else toast((res && res.error) || 'Export failed', 'error');
+      })
+      .catch(() => toast('Export failed', 'error'));
+    return;
+  }
   // Fetch via header auth + blob download: embedding the live session token in
   // a navigational ?token= URL leaks it into browser history, server logs and
   // Referer headers. The export endpoint accepts x-pin-token like every API.
@@ -1426,7 +1500,9 @@ uiActions.register("click", {
   "create-user": function () { return createUser(); },
   "refresh-users": function () { return refreshUsers(); },
   "delete-user": function () { return deleteUser(this.dataset.userId, this.dataset.username); },
+  "toggle-mobile-pair-qr": function () { return toggleMobilePairQR(); },
 });
+try { applyMobileStorePolicy(); } catch {}
 uiActions.register("keydown", {
   "create-tunnel": function (event) { if(event.key==='Enter'){event.preventDefault();return createTunnel();} },
   "copy-text-ssh-once-cmd": function (event) { if(event.key==='Enter'||event.key===' '){event.preventDefault();copyText((document.getElementById('ssh-once-cmd')?.textContent || '').trim());} },

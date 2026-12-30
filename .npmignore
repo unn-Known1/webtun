@@ -8,6 +8,7 @@ build/
 nodemon.json
 .gitignore
 electron/
+mobile/
 electron-builder.yml
 setup.sh
 install.sh

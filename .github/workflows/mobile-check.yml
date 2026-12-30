@@ -1,0 +1,119 @@
+name: Mobile Check
+
+on:
+  pull_request:
+    paths:
+      - 'mobile/**'
+      - 'package.json'
+      - 'public/vendor/qr-svg.js'
+      - '.github/workflows/mobile-check.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'mobile/**'
+      - 'package.json'
+      - 'public/vendor/qr-svg.js'
+      - '.github/workflows/mobile-check.yml'
+
+concurrency:
+  group: mobile-check-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  validate-mobile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+
+      - name: Static checks and version check
+        run: |
+          node mobile/scripts/check-mobile.js
+          node mobile/scripts/sync-version.js --check
+
+  android-debug:
+    needs: validate-mobile
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          cache: ${{ hashFiles('mobile/package-lock.json') != '' && 'npm' || '' }}
+          cache-dependency-path: mobile/package-lock.json
+
+      - uses: actions/setup-java@3a4f6e1af504cf6a31855fa899c6aa5355ba6c12 # v4.7.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Sync & build debug APK
+        working-directory: mobile
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --prefer-offline --no-audit --no-fund
+          else
+            npm install --no-audit --no-fund
+          fi
+          if [ ! -f android/gradlew ]; then
+            echo "ERROR: android/gradlew missing. Run 'npx cap add android' locally and commit the generated Gradle project alongside the custom WebTun files."
+            exit 1
+          fi
+          npx cap sync android
+          (cd android && ./gradlew --no-daemon assembleDebug)
+          VERSION=$(node -p "require('../package.json').version")
+          cp android/app/build/outputs/apk/debug/app-debug.apk "../webtun-v${VERSION}-android-debug.apk"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: webtun-mobile-android-debug
+          path: webtun-v*-android-debug.apk
+          retention-days: 7
+
+  ios-simulator:
+    needs: validate-mobile
+    if: github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'build-ios')
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          cache: ${{ hashFiles('mobile/package-lock.json') != '' && 'npm' || '' }}
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Sync & build unsigned iOS Simulator target
+        working-directory: mobile
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --prefer-offline --no-audit --no-fund
+          else
+            npm install --no-audit --no-fund
+          fi
+          if [ ! -d ios/App/App.xcworkspace ]; then
+            echo "ERROR: ios/App/App.xcworkspace missing. Run 'npx cap add ios' locally and commit the generated Xcode workspace alongside the custom WebTun files."
+            exit 1
+          fi
+          npx cap sync ios
+          xcodebuild -workspace ios/App/App.xcworkspace \
+            -scheme App -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build

@@ -1231,6 +1231,23 @@ window.hasWakeLock = hasWakeLock;
 async function requestWakeLock() {
   if (wakeLock) return true;
   const generation = ++wakeGeneration;
+  // 0. Native mobile bridge (Capacitor keep-awake)
+  if (window.webtunMobile && typeof window.webtunMobile.setKeepAwake === 'function') {
+    try {
+      const ok = await window.webtunMobile.setKeepAwake(true);
+      if (generation !== wakeGeneration) {
+        if (ok) { try { await window.webtunMobile.setKeepAwake(false); } catch {} }
+        return false;
+      }
+      if (ok) {
+        wakeLock = window.wakeLock = 'native';
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }
   // 1. Primary: Native W3C Screen Wake Lock API
   if ('wakeLock' in navigator) {
     try {
@@ -1301,6 +1318,10 @@ async function releaseWakeLock() {
   const lock = wakeLock;
   wakeLock = window.wakeLock = null;
   cleanupWakeVideo();
+  if (lock === 'native' && window.webtunMobile && typeof window.webtunMobile.setKeepAwake === 'function') {
+    try { await window.webtunMobile.setKeepAwake(false); } catch {}
+    return;
+  }
   if (lock && typeof lock.release === 'function') { try { await lock.release(); } catch {} }
 }
 
@@ -1312,7 +1333,9 @@ async function toggleKeepAwake(enabled) {
     if (!ok) {
       settings.keepAwake = false;
       saveSettings();
-      if (!isElectron) {
+      if (window.webtunMobile) {
+        toast('Keep screen awake is unavailable on this device', 'info');
+      } else if (!isElectron) {
         toast('Screen wake lock not supported or denied', 'error');
       } else {
         toast('Wake lock not available in Electron', 'info');

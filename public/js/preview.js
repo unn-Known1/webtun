@@ -142,7 +142,12 @@ function createPreviewWrapper(tab) {
   bar.querySelector('.preview-back').addEventListener('click', () => tab.iframe.contentWindow?.postMessage({ wtPreviewHistory: true, delta: -1 }, location.origin));
   bar.querySelector('.preview-fwd').addEventListener('click', () => tab.iframe.contentWindow?.postMessage({ wtPreviewHistory: true, delta: 1 }, location.origin));
   bar.querySelector('.preview-open').addEventListener('click', () => {
-    try { window.open(location.origin + previewBuildUrl(tab.port, tab.previewPath || '/'), '_blank', 'noopener'); } catch { toast('Open failed', 'error'); }
+    const previewUrl = location.origin + previewBuildUrl(tab.port, tab.previewPath || '/');
+    if (window.webtunMobile && typeof window.webtunMobile.openExternal === 'function') {
+      window.webtunMobile.openExternal(previewUrl).catch(() => toast('Open failed', 'error'));
+    } else {
+      try { window.open(previewUrl, '_blank', 'noopener'); } catch { toast('Open failed', 'error'); }
+    }
   });
   bar.querySelector('.preview-copy').addEventListener('click', () => {
     const url = location.origin + previewBuildUrl(tab.port, tab.previewPath || '/');

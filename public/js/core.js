@@ -334,6 +334,9 @@ async function init() {
 
 function clientDeviceLabel() {
   try {
+    if (window.webtunMobile && (window.webtunMobile.platform === 'ios' || window.webtunMobile.platform === 'android')) {
+      return `WebTun App · ${window.webtunMobile.platform === 'ios' ? 'iOS' : 'Android'}`;
+    }
     const ua = navigator.userAgent || '';
     let os = 'Unknown OS';
     if (/Windows/i.test(ua)) os = 'Windows';
@@ -884,7 +887,7 @@ async function unlockApp(sessionMeta) {
     const onResizeMobileKeys = () => { clearTimeout(window._resizeMkTimer); window._resizeMkTimer = setTimeout(setupMobileKeys, 150); };
     window.addEventListener('resize', onResizeMobileKeys);
     window._cleanups.push(() => window.removeEventListener('resize', onResizeMobileKeys));
-    registerSW();
+    if (!window.webtunMobile) registerSW();
     setupSwipeGestures();
     setupFileListTouch();
     setupFileListClicks();
@@ -998,6 +1001,15 @@ async function unlockApp(sessionMeta) {
       window._cleanups?.forEach(fn => { try { fn(); } catch(e) { console.warn(e); } });
       window._cleanups = [];
     });
+
+    // BFCache restore (common in iOS WKWebView / Android WebView): pagehide
+    // tore down listeners, timers, SSE, and BroadcastChannel; reload cleanly
+    // when persisted so the shell never stays half-wired.
+    window.addEventListener('pageshow', (e) => {
+      if (e && e.persisted) {
+        window.location.reload();
+      }
+    });
   }
 }
 
@@ -1041,7 +1053,10 @@ async function api(url, opts = {}) {
       // Paid gates answer 402 with { upgrade: true } — nudge once, the
       // caller still gets the error object for its own handling.
       if (r.status === 402 && body && body.upgrade) {
-        try { toast((body.error || 'Needs a Pro license') + ' (Settings → Security)', 'warning'); } catch {}
+        const msg = window.webtunMobile?.storeBuild
+          ? (body.error || 'This feature requires an active server license')
+          : (body.error || 'Needs a Pro license') + ' (Settings → Security)';
+        try { toast(msg, 'warning'); } catch {}
       }
       return body;
     } catch { return { error: 'Request failed (' + r.status + ')' }; } }
