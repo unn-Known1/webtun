@@ -841,7 +841,9 @@ function officeLoadError(msg) {
   toast('Office preview failed: ' + msg, 'error');
 }
 let _officeWb = null; // cached xlsx workbook for sheet switching
+let _activeSheetIO = null;
 async function renderOfficeDocx(buf) {
+  if (_activeSheetIO) { try { _activeSheetIO.disconnect(); } catch {} _activeSheetIO = null; }
   _officeWb = null;
   try { const sel = document.getElementById('office-sheet-sel'); if (sel) sel.style.display = 'none'; } catch {}
   // convertImage keeps embedded pictures (dropped by default) as data: URLs —
@@ -924,6 +926,7 @@ function officeCellText(cell) {
   return fmtOfficeCell(cell.v);
 }
 function renderOfficeSheet(idx) {
+  if (_activeSheetIO) { try { _activeSheetIO.disconnect(); } catch {} _activeSheetIO = null; }
   const wb = _officeWb;
   const names = (wb && wb.SheetNames) || [];
   const ws = wb && wb.Sheets[names[idx]];
@@ -1006,9 +1009,13 @@ function renderOfficeSheet(idx) {
     const rootEl = document.getElementById('office-wrap') || null;
     const sheetIO = new IntersectionObserver(entries => {
       if (entries.some(e => e.isIntersecting)) {
-        if (!appendNextChunk()) sheetIO.disconnect();
+        if (!appendNextChunk()) {
+          sheetIO.disconnect();
+          if (_activeSheetIO === sheetIO) _activeSheetIO = null;
+        }
       }
     }, { root: rootEl, rootMargin: '300px' });
+    _activeSheetIO = sheetIO;
     sheetIO.observe(sentinel);
   } else {
     while (appendNextChunk()) {}

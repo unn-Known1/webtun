@@ -175,6 +175,34 @@ function startServer() {
     // error (not just an exit code). Also mirrored to a log file.
     const serverLog = [];
     let _logBytes = -1; // lazily stat'ed; rotation keeps the file ≤1MB
+    let _logWriteChain = Promise.resolve();
+    const persistLogAsync = (text) => {
+      _logWriteChain = _logWriteChain.then(async () => {
+        const lp = serverLogPath();
+        if (_logBytes < 0) {
+          try { _logBytes = (await fs.promises.stat(lp)).size; } catch { _logBytes = 0; }
+        }
+        if (_logBytes > 1024 * 1024) {
+          try {
+            // Slice the raw bytes before decoding: slicing a decoded JS string
+            // can split a UTF-16 surrogate pair and corrupt the log.
+            const size = (await fs.promises.stat(lp)).size;
+            const start = Math.max(0, size - 262144);
+            const len = Math.min(size, 262144);
+            const buf = Buffer.alloc(len);
+            const fh = await fs.promises.open(lp, 'r');
+            try { await fh.read(buf, 0, len, start); } finally { await fh.close(); }
+            const tail = buf.toString('utf8');
+            await fs.promises.writeFile(lp, tail, { mode: 0o600 });
+            try { await fs.promises.chmod(lp, 0o600); } catch {}
+            _logBytes = Buffer.byteLength(tail);
+          } catch {}
+        }
+        await fs.promises.appendFile(lp, text, { mode: 0o600 });
+        if (_logBytes === 0) { try { await fs.promises.chmod(lp, 0o600); } catch {} }
+        _logBytes += Buffer.byteLength(text);
+      }).catch(() => {});
+    };
     const pushLog = (chunk, tag) => {
       const text = chunk.toString();
       try { console.log(tag, text.trim()); } catch {}
@@ -185,32 +213,7 @@ function startServer() {
         total += serverLog[i].length;
         if (total > 65536) { serverLog.splice(0, i); break; }
       }
-    try {
-      // Bound disk: rotate to the last 256KB once the file passes 1MB, so a
-      // chatty server can never fill the disk via this log.
-      const lp = serverLogPath();
-      if (_logBytes < 0) { try { _logBytes = fs.statSync(lp).size; } catch { _logBytes = 0; } }
-      if (_logBytes > 1024 * 1024) {
-        try {
-          // Slice the raw bytes before decoding: slicing a decoded JS string
-          // can split a UTF-16 surrogate pair and corrupt the log.
-          const size = fs.statSync(lp).size;
-          const start = Math.max(0, size - 262144);
-          const len = Math.min(size, 262144);
-          const buf = Buffer.alloc(len);
-          const fd = fs.openSync(lp, 'r');
-          fs.readSync(fd, buf, 0, len, start);
-          fs.closeSync(fd);
-          const tail = buf.toString('utf8');
-          fs.writeFileSync(lp, tail, { mode: 0o600 });
-          try { fs.chmodSync(lp, 0o600); } catch {}
-          _logBytes = Buffer.byteLength(tail);
-        } catch {}
-      }
-      fs.appendFileSync(lp, text, { mode: 0o600 });
-      if (_logBytes === 0) { try { fs.chmodSync(lp, 0o600); } catch {} }
-      _logBytes += Buffer.byteLength(text);
-    } catch {}
+      persistLogAsync(text);
     };
     serverProcess.stdout.on('data', d => pushLog(d, '[server]'));
     serverProcess.stderr.on('data', d => pushLog(d, '[server:err]'));

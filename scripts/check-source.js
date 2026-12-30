@@ -24,7 +24,9 @@ const localScripts=[...html.matchAll(/<script[^>]*\bsrc="([^"]+)"/g)].map(m=>m[1
 const frontend=localScripts.map(src=>fs.readFileSync(path.join(root,'public',src.replace(/^\//,'')),'utf8')).join('\n;\n');
 new vm.Script(frontend,{ filename:'combined frontend' });
 const swSource=fs.readFileSync(path.join(root,'public/sw.js'),'utf8');
-if (/<[^>]*\son[a-z]+\s*=/i.test(html + frontend + swSource)) {
+const billingHtml=fs.readFileSync(path.join(root,'public/billing-success.html'),'utf8');
+const docsHtml=fs.readFileSync(path.join(root,'public/docs.html'),'utf8');
+if (/<[^>]*\son[a-z]+\s*=/i.test(html + frontend + swSource + billingHtml + docsHtml)) {
   throw new Error('Inline UI handlers found; name an action and register it in the feature script');
 }
 const precache=swSource;

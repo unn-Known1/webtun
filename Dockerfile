@@ -1,8 +1,9 @@
 # syntax=docker/dockerfile:1.7
 
-# Pin to an immutable digest in production builds:
+# Pinned to the official Docker Hub multi-arch index digest for node:22-bookworm-slim.
+# Override when upgrading or testing another Node LTS release:
 #   docker build --build-arg BASE_IMAGE=node:22-bookworm-slim@sha256:<verified-digest> .
-ARG BASE_IMAGE=node:22-bookworm-slim
+ARG BASE_IMAGE=node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e
 
 # ── Stage 1: Native build (node-pty) ──
 FROM ${BASE_IMAGE} AS builder

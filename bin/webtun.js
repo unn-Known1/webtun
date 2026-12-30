@@ -371,17 +371,17 @@ const { startServer, PORT } = require('../server');
 let listenPort = opts.port || PORT;
 
 function boot(port, allowPortFallback) {
+  if (opts.ssh) {
+    try {
+      const { _loadState, _saveState } = require('../lib/ssh');
+      const st = _loadState();
+      if (!st.enabled) {
+        st.enabled = true;
+        _saveState(undefined, st);
+      }
+    } catch {}
+  }
   return startServer({ ...opts, port }).then((srv) => {
-    if (opts.ssh) {
-      try {
-        const { _loadState, _saveState } = require('../lib/ssh');
-        const st = _loadState();
-        if (!st.enabled) {
-          st.enabled = true;
-          _saveState(undefined, st);
-        }
-      } catch {}
-    }
     if (!opts.tunnel) return;
     return waitForServer(port, opts.host).then(up => {
       if (!up) {

@@ -71,7 +71,7 @@ test('Windows updater runs npm JavaScript with separate arguments for checks and
   assert.equal(updater.isGlobalInstall('webtun'), true);
   assert.equal(updater.executeUpgrade({ packageName: 'webtun', targetVersion: '2.4.1', isGlobal: true, dryRun: false }), 0);
   const calls = (await fsp.readFile(record, 'utf8')).trim().split('\n').map(JSON.parse);
-  assert.deepEqual(calls, [['view', 'webtun@next', 'version'], ['list', '-g', '--depth=0', 'webtun'], ['install', '-g', '--allow-scripts=webtun,node-pty', 'webtun@2.4.1']]);
+  assert.deepEqual(calls, [['view', 'webtun@next', 'version'], ['list', '-g', '--depth=0', 'webtun'], ['install', '-g', '--ignore-scripts', 'webtun@2.4.1']]);
 });
 
 test('a tunnel exiting while URL verification is pending cannot become a live entry', async () => {

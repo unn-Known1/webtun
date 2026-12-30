@@ -1,4 +1,4 @@
-const CACHE = 'webtun-v91';
+const CACHE = 'webtun-v92';
 const PRECACHE = [
   '/',
   '/index.html',
@@ -196,12 +196,13 @@ function offlineFallback(request) {
   h1 { font-size: 17px; font-weight: 700; }
   p { max-width: 40ch; font-size: 13px; color: #9aa0c3; }
   @media (prefers-color-scheme: light) { p { color: #2b2b45; } }
-  button {
+  .retry {
+    display: inline-flex; align-items: center; justify-content: center;
     height: 38px; padding: 0 20px; border-radius: 6px; cursor: pointer;
-    font: 600 13px/1 inherit; letter-spacing: .2px;
+    font: 600 13px/1 inherit; letter-spacing: .2px; text-decoration: none;
     background: #7aa2f7; color: #1a1b26; border: 1px solid transparent;
   }
-  button:hover { filter: brightness(1.06); }
+  .retry:hover { filter: brightness(1.06); }
 </style>
 </head><body>
   <div class="mark" aria-hidden="true">
@@ -211,7 +212,7 @@ function offlineFallback(request) {
   </div>
   <h1>You're offline</h1>
   <p>WebTun needs a connection to reach your server. Reconnect and try again.</p>
-  <a href="" style="display:inline-block;padding:8px 16px;border-radius:6px;background:#7aa2f7;color:#1a1b26;text-decoration:none;font-weight:600">Retry</a>
+  <a class="retry" href="">Retry</a>
 </body></html>`, { status: 503, headers: { 'Content-Type': 'text/html' } });
     }
   } catch {}

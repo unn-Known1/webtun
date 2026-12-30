@@ -229,7 +229,7 @@ app.use((req, res, next) => {
   const rawFrameAncestors = String(process.env.FRAME_ANCESTORS || '').trim();
   const isManagedPreview = Boolean(process.env.K_SERVICE && process.env.APP_URL && process.env.NG_ALLOWED_HOSTS);
   const appFrameAncestors = rawFrameAncestors
-    ? `frame-ancestors 'self' ${rawFrameAncestors.split(/[\s,]+/).filter(Boolean).join(' ')};`
+    ? `frame-ancestors 'self' ${rawFrameAncestors.replace(/;/g, ' ').split(/[\s,]+/).filter(Boolean).join(' ')};`
     : isManagedPreview
       ? "frame-ancestors 'self' https://*.google.com https://*.googleusercontent.com;"
       : "frame-ancestors 'self';";
@@ -329,7 +329,10 @@ app.use((req, res, next) => {
     const clHeader = res.getHeader('Content-Length');
     const cl = Number(clHeader);
     if (clHeader !== undefined && Number.isFinite(cl) && cl < 1024) return;
-    if (clHeader === undefined && chunk && Buffer.isBuffer(chunk) && chunk.length < 512) return;
+    if (clHeader === undefined && chunk) {
+      const chunkBytes = Buffer.isBuffer(chunk) ? chunk.length : (typeof chunk === 'string' ? Buffer.byteLength(chunk) : 0);
+      if (chunkBytes < 512) return;
+    }
 
     compress = /text|json|javascript|css|xml|svg|html|font|csv/.test(ct);
     if (compress) {
@@ -339,29 +342,33 @@ app.use((req, res, next) => {
       res.removeHeader('Content-Length');
       stream = useBr ? zlib.createBrotliCompress(BROTLI_FAST_OPTS) : zlib.createGzip(GZIP_FAST_OPTS);
       let waitStreamDrain = false;
+      let drainAttached = false;
+      const emitResDrainIfReady = () => {
+        if (waitStreamDrain && drained && stream && !stream.writableNeedDrain && !ended) {
+          waitStreamDrain = false;
+          res.emit('drain');
+        }
+      };
       stream.on('data', (c) => {
         try {
           if (!origWrite(c)) {
             drained = false;
-            if (stream) stream.pause();
-            res.once('drain', () => {
-              drained = true;
-              if (stream && !stream.destroyed) stream.resume();
-              if (waitStreamDrain && stream && !stream.writableNeedDrain && !ended) {
-                waitStreamDrain = false;
-              }
-            });
+            if (stream && !stream.destroyed) stream.pause();
+            if (!drainAttached) {
+              drainAttached = true;
+              res.once('drain', () => {
+                drainAttached = false;
+                drained = true;
+                if (stream && !stream.destroyed) stream.resume();
+                emitResDrainIfReady();
+              });
+            }
           }
         } catch {
           cleanupStream();
         }
       });
-      stream.on('drain', () => {
-        if (waitStreamDrain && drained && !ended) {
-          waitStreamDrain = false;
-          res.emit('drain');
-        }
-      });
+      stream.on('drain', emitResDrainIfReady);
       stream.on('error', () => {
         cleanupStream();
         if (!ended) { ended = true; try { origEnd(); } catch {} }
@@ -529,7 +536,7 @@ const { checkPin, requirePinSet, requireRole, isViewerReq, getSession, rawPinAll
 
 const { createAuditAndSyncService } = require('./lib/server/audit');
 const auditSync = createAuditAndSyncService({
-  app, checkPin, rateLimiter, authRateLimiter, dataDir: DATA_DIR, describeChanger, requireRole, getSessionRole: auth.getSessionRole, allowFullFs: ALLOW_FULL_FS,
+  app, checkPin, rateLimiter, authRateLimiter, dataDir: DATA_DIR, describeChanger, requireRole, getSessionRole: auth.getSessionRole, clientIp: auth.clientIp, allowFullFs: ALLOW_FULL_FS,
 });
 const { logAudit } = auditSync;
 
@@ -540,11 +547,7 @@ const { logAudit } = auditSync;
 // keys — they already own the shell — but tunnel/device/history caps apply
 // to everyone. The terminal itself is never gated.
 const licenseLib = require('./lib/license');
-try {
-  licenseLib.initLicense(DATA_DIR, {
-    envPaths: [path.join(__dirname, '.env'), path.join(DATA_DIR, '.env'), ENV_PATH],
-  });
-} catch (e) { console.warn('  License init skipped: ' + (e && e.message)); }
+const LICENSE_ENV_PATHS = [path.join(__dirname, '.env'), path.join(DATA_DIR, '.env'), ENV_PATH];
 
 // Paid gate for SSH provisioning. Fail-closed on internal error and Free:
 // loopback keeps working for the owner.
@@ -630,7 +633,7 @@ function billingWebhookHandler(req, res) { return billing.webhook(req, res); }
 
 const { createServicesService } = require('./lib/server/services');
 const servicesService = createServicesService({
-  app, checkPin, requirePinSet, requireRole, isViewerReq, rateLimiter, authRateLimiter, spawnRead, logAudit,
+  app, checkPin, requirePinSet, requireRole, isViewerReq, rateLimiter, authRateLimiter, spawnRead, logAudit, paths, allowFullFs: ALLOW_FULL_FS,
 });
 
 const { createFileWatcherService } = require('./lib/server/file-watcher');
@@ -844,8 +847,11 @@ function startServer(opts = {}) {
   const host = (opts.host || HOST || '').trim() || '0.0.0.0';
 
   migrateLegacyState();
+  try { if (typeof auth.reloadState === 'function') auth.reloadState(); } catch {}
+  try {
+    licenseLib.initLicense(DATA_DIR, { envPaths: LICENSE_ENV_PATHS });
+  } catch (e) { console.warn('  License init skipped: ' + (e && e.message)); }
   try { auditSync.loadPolicy(); } catch {}
-  licenseLib.loadLicense();
   if (!_historyLoaded) { _historyLoaded = true; historyService.loadCmdHistory(); }
   telemetryService.startSampler();
   tunnelService.loadTunnels();

@@ -47,17 +47,21 @@
   function fetchKey() {
     tries++;
     fetch('/api/billing/claim?session=' + encodeURIComponent(sid))
-      .then(function (r) { return r.json(); })
-      .then(function (d) {
+      .then(function (r) { return r.json().then(function (d) { return { status: r.status, body: d }; }); })
+      .then(function (res) {
+        var d = res.body;
         if (d && d.key) {
           status.textContent = 'Your ' + (d.plan || 'pro') + ' key is ready.';
           keyEl.textContent = d.key;
           keyEl.style.display = 'block';
           copyBtn.style.display = 'inline-block';
-         } else if (d && d.error) {
-           status.textContent = d.error;
-           retryBtn.style.display = 'inline-block';
-         } else if (tries < 6) {
+        } else if (res.status === 410) {
+          status.textContent = (d && d.error) || 'This license key was already claimed.';
+          retryBtn.style.display = 'none';
+        } else if (d && d.error) {
+          status.textContent = d.error;
+          retryBtn.style.display = 'inline-block';
+        } else if (tries < 6) {
           status.textContent = 'Waiting for payment confirmation… (' + tries + '/6)';
           setTimeout(fetchKey, 5000);
         } else {

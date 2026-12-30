@@ -51,11 +51,11 @@ webtun update --check         # Check if an update is available without installi
 webtun upgrade --force        # Force reinstall latest version
 ```
 
-> **Recent npm note:** Install scripts are blocked by default. Allow them for `node-pty`:
+> **Install scripts note:** `webtun update` runs `npm install --ignore-scripts` by default (WebTun ships zero install scripts). For manual global installs with the same safeguard:
 > ```bash
-> npm install -g --allow-scripts=webtun,node-pty webtun
+> npm install -g --ignore-scripts webtun
 > ```
-> Build tools required for native modules: `sudo apt-get install -y python3 make g++` (Debian/Ubuntu) or `xcode-select --install` (macOS).
+> If you want the native `node-pty` module built locally, ensure build tools are installed (`sudo apt-get install -y python3 make g++` on Debian/Ubuntu, or `xcode-select --install` on macOS) and run `npm run rebuild:pty`.
 
 ### Other install methods
 
@@ -186,7 +186,7 @@ It's also built into the app: open `/docs` on any running instance, or Settings 
 |----------|-------------|---------|
 | `PORT` | Server port | `3000` |
 | `HOST` | Bind address | `0.0.0.0` |
-| `PIN` | Auth PIN (empty = no auth) | none |
+| `PIN` | Auth PIN (empty = no auth; non-empty owner PINs require ≥ 4 chars) | none |
 | `SHELL` | Shell to use | platform default |
 | `WORKSPACE_ROOT` | File explorer root | `~` |
 | `ALLOW_FULL_FS` | Allow browsing outside `WORKSPACE_ROOT` (full FS) | `true` |
@@ -200,6 +200,7 @@ It's also built into the app: open `/docs` on any running instance, or Settings 
 | `WEBTUN_REQUIRE_MACHINE_ID` | Require license keys to include this server's unique Machine ID (`true`/`1`) | `false` |
 | `WEBTUN_UPDATE_CHECK` | Check npm registry on startup and every 12 h for newer WebTun releases | `true` |
 | `LICENSE_PRIVATE_KEY` | PEM private key for minting keys via webhook or `scripts/mint-license.js` (signer only, never on the server) | none |
+| `APP_URL` | Canonical public URL (`https://...`) required for Stripe billing checkout/portal redirects (or match `ALLOWED_ORIGINS`) | none |
 | `STRIPE_SECRET_KEY` | Enables `POST /api/billing/checkout` (Checkout Sessions via Stripe API) | none |
 | `STRIPE_WEBHOOK_SECRET` | Verifies `POST /api/billing/webhook` signatures (HMAC, no Stripe SDK) | none |
 | `STRIPE_PRICE_PRO_MONTHLY` / `_YEARLY`, `STRIPE_PRICE_TEAM_MONTHLY` / `_YEARLY` | Price ids used by checkout per plan and term | none |
@@ -235,7 +236,7 @@ npm start                        # run the app for manual checks
 
 Tests use temporary files and substitute the operating-system PTY. Browser checks exercise the real frontend and file/auth/Git/terminal handlers, including slow saves, draft recovery, file handovers, and blocked editor dependencies. PR and release verification run both suites before Electron packaging. Playwright is a development dependency and does not ship in the npm runtime.
 
-See [the architecture guide](docs/SYSTEM_ARCHITECTURE_AND_DESIGN_PRINCIPLES.md) for service boundaries, UI conventions, and verification limits. User-facing changes also belong in the built-in [user guide](public/docs.html).
+User-facing changes belong in the built-in [user guide](public/docs.html).
 
 ---
 
@@ -267,6 +268,11 @@ See [the architecture guide](docs/SYSTEM_ARCHITECTURE_AND_DESIGN_PRINCIPLES.md) 
 ---
 
 ## Changelog
+
+### v2.5.1
+- **Security hardening** — enforced symlink confinement for `viewer` sessions across file read/image/search routes, gated command history and active sessions to `operator`/`admin`, prevented fallback PTY sessions from inheriting server secrets, preserved proxy headers on preview WebSocket revalidation, required `APP_URL` (or an `ALLOWED_ORIGINS` match) for billing redirects, validated and confined Docker Compose paths/flags, aligned WebAuthn user verification with duplicate-credential protection, enforced a 4-character minimum on non-empty owner PINs, and hardened ZIP size limits, `O_NOFOLLOW` reads, CSV export neutralization, IPv4 shorthand/multicast/reserved blocking, CSP `FRAME_ANCESTORS` sanitization, and Tailscale archive verification.
+- **Reliability & boot ordering** — ran legacy state migration before auth/license state loading, switched `webtun update` to `--ignore-scripts`, persisted Stripe customer IDs in `billing-customer.json` (plus optional `machineId` binding on webhook keys), serialized compression backpressure, made preview proxy aborts, `/proc` descendant scans, and Electron log writes non-blocking, fixed CLI `--ssh` boot order, guarded SSH setup actions with an in-flight lock and anchored firewall checks, and fixed remembered-browser rotation and pending `deviceId` creation.
+- **Polish & release readiness** — fixed Launchpad host latency display (`st.ms`), disconnected prior spreadsheet `IntersectionObserver` instances, fixed offline fallback retry styling, hid Retry on already-claimed (`410`) billing pages, extended inline-handler source checks, pinned the `Dockerfile` `node:22-bookworm-slim` multi-arch index digest, and synced docs and `.env.example`.
 
 ### v2.5.0
 - **Self-hosted CodeMirror 6 & diagnostics** — bundled CodeMirror 6 locally (`public/vendor/cm6.bundle.js`) for full offline editing with multi-cursor, folding, Web Worker symbol indexing/autocomplete, Git diff gutter, and save diagnostics (`JS`/`JSON`/`Python`/`Shell`) with jump-to-line drawer.

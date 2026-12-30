@@ -388,7 +388,7 @@ function renderLpHosts() {
     const st = hostHealthMap.get(h.id);
     const dotCls = st && st.online ? 'host-dot online' : (st && !st.checking ? 'host-dot offline' : 'host-dot');
     const statusTxt = st && st.online ? 'online' : (st && !st.checking ? 'offline' : 'unchecked');
-    const latTxt = st && Number.isFinite(st.latencyMs) ? `${Math.round(st.latencyMs)}ms` : '';
+    const latTxt = st && Number.isFinite(st.ms) && st.ms > 0 ? `${Math.round(st.ms)}ms` : '';
     const verTxt = st && st.version ? `v${String(st.version).replace(/^v/, '')}` : '';
     const drift = st && st.version && _hasVersionDrift(st.version);
     const swatch = /^#[0-9a-fA-F]{3,8}$/.test(h.color || '') ? h.color : '#7aa2f7';

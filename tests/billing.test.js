@@ -15,7 +15,7 @@ async function fixture(t) {
   process.env.WEBTUN_LICENSE_PUBLIC_KEY = pair.publicKey.export({ type: 'spki', format: 'pem' });
   t.after(() => { delete process.env.WEBTUN_LICENSE_PUBLIC_KEY; });
   license.initLicense(root);
-  const config = { STRIPE_SECRET_KEY: 'dummy', STRIPE_WEBHOOK_SECRET: 'dummy-signature-secret', LICENSE_PRIVATE_KEY: pair.privateKey.export({ type: 'pkcs8', format: 'pem' }) };
+  const config = { APP_URL: 'https://example.invalid', STRIPE_SECRET_KEY: 'dummy', STRIPE_WEBHOOK_SECRET: 'dummy-signature-secret', LICENSE_PRIVATE_KEY: pair.privateKey.export({ type: 'pkcs8', format: 'pem' }) };
   for (const plan of ['PRO', 'TEAM']) for (const term of ['MONTHLY', 'YEARLY']) config['STRIPE_PRICE_' + plan + '_' + term] = 'price_' + plan + '_' + term;
   const requests = [];
   const service = createBillingService({ license, config, statusJson: () => license.status(), fetch: async (url, opts) => { requests.push({ url, opts }); return { ok: true, json: async () => ({ url: 'https://checkout.stripe.com/dummy' }) }; } });
@@ -92,5 +92,19 @@ test('customer billing portal uses customer id persisted from checkout webhook',
   const portalCall = f.requests.find(r => r.url.includes('/v1/billing_portal/sessions'));
   assert.ok(portalCall);
   assert.equal(new URLSearchParams(portalCall.opts.body).get('customer'), 'cus_test_123');
+
+  // Even if pending-licenses.json is pruned/removed (e.g., >90 days), portal keeps working
+  await fs.writeFile(path.join(f.root, 'pending-licenses.json'), '{}');
+  const resAfterPrune = f.response();
+  await f.service.portal({ body: {}, protocol: 'https', get: () => 'example.invalid' }, resAfterPrune);
+  assert.equal(resAfterPrune.code, 200);
+
+  // Without APP_URL or ALLOWED_ORIGINS, arbitrary Host headers are rejected
+  const savedAppUrl = f.config.APP_URL;
+  delete f.config.APP_URL;
+  const rejected = f.response();
+  await f.service.checkout({ body: { plan: 'pro', seats: 1, annual: false }, protocol: 'https', get: () => 'evil.invalid' }, rejected);
+  assert.equal(rejected.code, 501);
+  f.config.APP_URL = savedAppUrl;
 });
 
